@@ -1,0 +1,19 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+
+# Node / Next.js
+node_modules/
+.next/
+
+# App data
+uploads/
+chroma_data/
+
+# Claude Code personal settings
+.claude/settings.local.json
