@@ -6,6 +6,7 @@ ENV_PATH = Path(__file__).resolve().parent/ ".env"
 load_dotenv(dotenv_path=ENV_PATH)   
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY","").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 
 if not GEMINI_API_KEY:
     raise RuntimeError(
