@@ -2,9 +2,11 @@ import logging
 import config
 from fastapi import FastAPI, HTTPException
 from google.genai import errors
-from llm import ask_gemini
+from llm import stream_gemini
 from pydantic import BaseModel, ConfigDict, Field,model_validator
 from prompts import Mode
+from collections.abc import AsyncIterator
+from fastapi.sse import EventSourceResponse,ServerSentEvent
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="AI book reader API")
@@ -23,8 +25,6 @@ class AskRequest(BaseModel):
             raise ValueError("Question is required when mode is 'ask'.")
         return self
 
-class AskResponse(BaseModel):
-    answer: str
 
 @app.get("/health")
 async def health() -> dict[str, str]:
@@ -34,22 +34,28 @@ async def health() -> dict[str, str]:
 async def get_message() -> dict[str, str]:
     return {"message": "AI book reader API is running successfully!"}
 
-@app.post("/ask")
-async def ask(request: AskRequest) -> AskResponse:
+
+@app.post("/ask",response_class=EventSourceResponse)
+async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
+    got_text = False
     try:
-        answer = await ask_gemini(request.mode, request.selected_text, request.question)
+        async for text in stream_gemini(request.mode, request.selected_text, request.question):
+            got_text = True
+            yield ServerSentEvent(event="chunk",data={"text": text})    
     except errors.APIError:
-        logger.exception("Error while calling the Gemini API")
-        raise HTTPException(
-            status_code=502,
-            detail="AI service failed to answer.Please try again later."
+        logger.exception("Error while streaming from the Gemini API")
+        yield ServerSentEvent(
+            event="error",
+            data={"message": "AI service failed to answer. Please try again later."}
         )
-    
-    if not answer:
-        raise HTTPException(
-            status_code=502,
-            detail="AI service returned an empty answer. Please try again later."
+        return 
+
+    if got_text == False:
+        yield ServerSentEvent(
+            event="error",
+            data={"message": "AI service returned an empty answer. Please try again later."}
         )
-
-    return AskResponse(answer=answer)
-
+    else:
+        yield ServerSentEvent(
+            event="done",
+            data={"message": "Streaming completed."})
