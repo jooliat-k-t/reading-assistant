@@ -11,8 +11,9 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
 CORS_ORIGINS = []
 for origin in ORIGINS:
-    if origin.strip().rstrip("/"):
-        CORS_ORIGINS.append(origin.strip().rstrip("/")) 
+    cleaned_origin = origin.strip().rstrip("/")
+    if cleaned_origin:
+        CORS_ORIGINS.append(cleaned_origin)
 
 if not GEMINI_API_KEY:
     raise RuntimeError(
