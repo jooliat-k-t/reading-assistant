@@ -1,13 +1,15 @@
 import logging
-import config
-from fastapi import FastAPI
-from google.genai import errors
-from llm import stream_gemini
-from pydantic import BaseModel, ConfigDict, Field,model_validator
-from prompts import Mode
 from collections.abc import AsyncIterator
-from fastapi.sse import EventSourceResponse,ServerSentEvent
+
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.sse import EventSourceResponse,ServerSentEvent
+from google.genai import errors
+from pydantic import BaseModel, ConfigDict, Field,model_validator
+
+import config
+from llm import stream_gemini
+from prompts import Mode
 
 
 
@@ -29,7 +31,8 @@ class AskRequest(BaseModel):
     selected_text: str = Field(min_length=1, max_length=10_000)
     question: str | None = Field(default=None,min_length=1, max_length=1_000)
 
-    #pydantics mode not cut
+    #mode after is pydantic v2's way of validating after the model is initialized
+
     @model_validator(mode="after")
     def require_question_for_ask_(self) -> "AskRequest":
         if self.mode == Mode.ASK and not self.question:
@@ -40,10 +43,6 @@ class AskRequest(BaseModel):
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
-
-@app.get("/message")
-async def get_message() -> dict[str, str]:
-    return {"message": "AI book reader API is running successfully!"}
 
 
 @app.post("/ask",response_class=EventSourceResponse)
@@ -61,7 +60,7 @@ async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
         )
         return 
 
-    if got_text == False:
+    if not got_text:
         yield ServerSentEvent(
             event="error",
             data={"message": "AI service returned an empty answer. Please try again later."}
@@ -69,4 +68,4 @@ async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
     else:
         yield ServerSentEvent(
             event="done",
-            data={"message": "Streaming completed."})
+            data={})
