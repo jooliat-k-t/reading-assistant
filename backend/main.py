@@ -1,15 +1,26 @@
 import logging
 import config
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from google.genai import errors
 from llm import stream_gemini
 from pydantic import BaseModel, ConfigDict, Field,model_validator
 from prompts import Mode
 from collections.abc import AsyncIterator
 from fastapi.sse import EventSourceResponse,ServerSentEvent
+from fastapi.middleware.cors import CORSMiddleware
+
+
+
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="AI book reader API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.CORS_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 class AskRequest(BaseModel):   
     model_config = ConfigDict(str_strip_whitespace=True)
