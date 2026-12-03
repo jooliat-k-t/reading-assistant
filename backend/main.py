@@ -3,16 +3,18 @@ import config
 from fastapi import FastAPI, HTTPException
 from google.genai import errors
 from llm import ask_gemini
-from pydantic import BaseModel, Field,model_validator
+from pydantic import BaseModel, ConfigDict, Field,model_validator
 from prompts import Mode
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="AI book reader API")
 
-class AskRequest(BaseModel):    
+class AskRequest(BaseModel):   
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     mode: Mode = Mode.ASK
     selected_text: str = Field(min_length=1, max_length=10_000)
-    question: str = Field(default=None,min_length=1, max_length=1_000)
+    question: str | None = Field(default=None,min_length=1, max_length=1_000)
 
     #pydantics mode not cut
     @model_validator(mode="after")
