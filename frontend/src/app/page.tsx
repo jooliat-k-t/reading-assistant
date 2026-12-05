@@ -1,20 +1,15 @@
 import TopBar from "@/components/TopBar";
+import Reader from "@/components/Reader";
 
 export default function Home() {
   return (
     <div className = "flex h-dvh flex-col">
-      <TopBar title="No Book Openjustify-between pushes the app"></TopBar>
+      <TopBar title="No Book Open"></TopBar>
 
 
       <main className=" flex min-h-0 flex-1">
-        <section aria-label="Book Content" className="flex-1 overflow-y-auto p-18">
-          <div className="mx-auto max-w-prose space-y-4">
-            {Array.from({ length:30},(_,i) =>(
-              <p key={i}>
-                Placeholder paragraph {i + 1}. The PDF will be shown here in a later step.
-              </p>
-            ))}
-          </div>
+        <section aria-label="Book Content" className="flex-1 overflow-y-auto p-8">
+          <Reader />
         </section>  
 
         <aside
