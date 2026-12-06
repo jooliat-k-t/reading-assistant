@@ -1,0 +1,69 @@
+import {API_URL} from "@/lib/config"
+import type {Mode} from "@/lib/modes"
+
+export type AskRequest = {
+    mode: Mode;
+    selected_text: string;
+    question?: string;
+};
+
+type SseEvent = {
+    event: string;
+    data: string;
+}
+//raw is "event: chunk\ndata: {...}"
+function parseSseEvent(raw: string): SseEvent {
+    let event = "message"
+    const dataLines : string[] = [];
+    for (const line of raw.split("\n")) {
+        if (line.startsWith("event: ")) {
+            event = line.slice("event: ".length);
+        } else if (line.startsWith("data: ")) {
+            dataLines.push(line.slice("data: ".length));
+        }
+    }
+    return { event, data: dataLines.join("\n") };
+}
+
+export async function streamAsk(
+    request : AskRequest,
+    onChunk : (text:string) => void,
+): Promise<void> {
+
+    const response = await fetch(`${API_URL}/ask`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify(request),
+    });
+    
+    if (!response.ok || !response.body) {
+        throw new Error(`Request failed with status ${response.status}`);
+    }
+
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+
+    while (true) {
+        const {value,done} = await reader.read();
+        if (done) break;
+        buffer += value;
+
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+            const {event, data} = parseSseEvent(buffer.slice(0, boundary));
+            buffer = buffer.slice(boundary + 2);
+            if (event === "chunk") {
+                onChunk(JSON.parse(data).text);
+            } else if (event === "error") {
+                throw new Error(JSON.parse(data).message);
+            }else if (event === "done") {
+                return;
+            }
+            boundary = buffer.indexOf("\n\n")
+        }   
+    }
+    
+    throw new Error("Unexpected end of stream");
+}

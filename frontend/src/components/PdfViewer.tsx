@@ -15,6 +15,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 
 type PdfViewerProps = {
     file: string;
+    onAction : (mode: Mode, selected_text: string) => void;  // NEW
 };
 
 type ActiveSelection = {                                  // NEW
@@ -23,13 +24,15 @@ type ActiveSelection = {                                  // NEW
   left: number;
 };
 
+const MENU_WIDTH = 320; // approximate width of the SelectionMenu in px
 
-export default function PdfViewer({ file }: PdfViewerProps) {
+
+export default function PdfViewer({ file,onAction }: PdfViewerProps) {
     const [numPages, setNumPages] = useState<number | null>(null);
     const [pageNumber, setPageNumber] = useState(1);
     const wrapperRef = useRef<HTMLDivElement>(null);                                       // NEW
     const [activeSelection, setActiveSelection] = useState<ActiveSelection | null>(null);
-
+    
 
     const goToPrevPage = () => {
         setActiveSelection(null);   
@@ -53,13 +56,15 @@ export default function PdfViewer({ file }: PdfViewerProps) {
         const wrapperRect = wrapperRef.current.getBoundingClientRect();
         
         const top = rect.bottom - wrapperRect.top + 8;
-        const left = rect.left - wrapperRect.left;
+        const left = Math.max(0,Math.min(rect.left - wrapperRect.left, wrapperRect.width - MENU_WIDTH));
 
         setActiveSelection({ text, top, left });    
     }   
 
-    const handleSelectMode = (mode: Mode) => {              // NEW
-        console.log("Mode:", mode, "| Text:", activeSelection?.text);
+    const handleSelectMode = (mode: Mode) => {  
+        if(activeSelection){
+            onAction(mode, activeSelection.text);           
+        }
         setActiveSelection(null);
         window.getSelection()?.removeAllRanges();
     };
