@@ -9,10 +9,13 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@tailwindcss/typography": "^0.5.20",
     "next": "16.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-pdf": "^11.1.0"
+    "react-markdown": "^10.1.0",
+    "react-pdf": "^11.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

@@ -28,6 +28,7 @@ function parseSseEvent(raw: string): SseEvent {
 export async function streamAsk(
     request : AskRequest,
     onChunk : (text:string) => void,
+    signal?: AbortSignal,
 ): Promise<void> {
 
     const response = await fetch(`${API_URL}/ask`, {
@@ -36,6 +37,7 @@ export async function streamAsk(
             "Content-Type": "application/json",
         },
         body: JSON.stringify(request),
+        signal
     });
     
     if (!response.ok || !response.body) {

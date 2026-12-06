@@ -17,53 +17,71 @@ export default function Reader() {
   const [request, setRequest] = useState<AskedRequest | null>(null);
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const requestIdRef = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
 
-
-
-  const handleAction = async (mode: Mode, selectedText: string) => {
-    if (mode === "ask"){
-      console.log ("needs question")
-      return 
-    }
-
-    requestIdRef.current +=1;
-    const requestId = requestIdRef.current
-    const isCurrent = () => requestId === requestIdRef.current
-
+    // Sends a request and streams the answer into the panel.
+  const startRequest = async (mode: Mode, selectedText: string, question?: string) => {
     
-    setAnswer("")
-    setStatus("loading")
-    setRequest({mode:mode ,selected_text:selectedText})
-    setError(null)
-    
+    controllerRef.current?.abort();           // cancel the previous request, if any
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const isCurrent = () => controllerRef.current === controller;
 
-    try{
-      
-      await streamAsk({mode:mode, selected_text:selectedText}, (chunk) => {
-        if (isCurrent()){  
-        setAnswer((prev) => prev+chunk)
+
+    setRequest({ mode, selected_text: selectedText });
+    setAnswer("");
+    setError(null);
+    setStatus("loading");
+
+    try {
+      await streamAsk({ mode, selected_text: selectedText, question }, (chunk) => {
+        if (isCurrent()) {
+          setAnswer((prev) => prev + chunk);
         }
-  
-      })
-      if (isCurrent()){
-        setStatus("done")
+      },controller.signal,
+    );
+      if (isCurrent()) {
+        setStatus("done");
       }
-      console.log("Streaming completed.");
-      
     } catch (err) {
-      if (isCurrent()){
-        setError(err instanceof Error ? err.message : "Something went wrong while streaming.")
-        setStatus("error")
+      if (isCurrent()) {
+        setError(err instanceof Error ? err.message : "Something went wrong while streaming.");
+        setStatus("error");
       }
     }
-  } 
+  };
+
+  // Called by the selection menu.
+  const handleAction = (mode: Mode, selectedText: string) => {
+    if (mode === "ask") {
+      // any answer still streaming must stop writing into the panel
+      controllerRef.current?.abort();   // stop any answer that is still streaming
+      controllerRef.current = null;
+
+      setRequest({ mode, selected_text: selectedText });
+      setAnswer("");
+      setError(null);
+      setStatus("idle");
+      return;
+    }
+    startRequest(mode, selectedText);
+  };
+
+  // Called by the question form.
+  const handleAsk = (question: string) => {
+    if (request) {
+      startRequest("ask", request.selected_text, question);
+    }
+  };
+
+
+  
     return (
     <>
       <section aria-label="Book content" className="flex-1 overflow-y-auto p-8">
         <PdfViewer file="/prideAndPrejudice.pdf" onAction={handleAction} />
       </section>
-      <AiPanel status={status} request={request} answer={answer} error={error} />
+      <AiPanel status={status} request={request} answer={answer} error={error} onAsk={handleAsk} />
     </>
   );
    
