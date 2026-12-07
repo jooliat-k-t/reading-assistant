@@ -1,6 +1,6 @@
 "use client";
 
-import {useState,useRef} from "react";
+import {useState,useRef,useEffect,useCallback} from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
@@ -34,15 +34,38 @@ export default function PdfViewer({ file,onAction }: PdfViewerProps) {
     const [activeSelection, setActiveSelection] = useState<ActiveSelection | null>(null);
     
 
-    const goToPrevPage = () => {
+    const goToPrevPage = useCallback(() => {
         setActiveSelection(null);   
         setPageNumber((prevPageNumber) => Math.max(prevPageNumber - 1, 1));
-    };
+    },[]);
 
-    const goToNextPage = () => {
+    const goToNextPage = useCallback(() => {
         setActiveSelection(null);   
         setPageNumber((prevPageNumber) => Math.min(prevPageNumber + 1, numPages ?? 1));
-    };
+    },[numPages]);
+
+    useEffect(()=>{
+        const handleKeyDown = (e:KeyboardEvent) =>{
+            if ((e.target as HTMLElement).closest("input, textarea")){
+                return 
+            }
+            else if (e.altKey ||e.ctrlKey ||e.metaKey){
+                return
+            }
+            else if(e.key === "ArrowLeft" ){
+                goToPrevPage()
+                e.preventDefault()
+
+            }
+            else if (e.key === "ArrowRight" ){
+                goToNextPage()
+                e.preventDefault()
+            } 
+            
+        }
+        window.addEventListener("keydown",handleKeyDown)
+        return ()=> window.removeEventListener("keydown",handleKeyDown)
+    },[goToPrevPage,goToNextPage])
 
     const handlePointerUp = () =>{
         const selection = window.getSelection();
