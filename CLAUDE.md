@@ -16,5 +16,5 @@ Next.js (`frontend/`) + FastAPI (`backend/`) + ChromaDB + Gemini API. Docker Com
 - Never put secrets in code. Use .env files.
 
 # Progress
-- Phase 0 ,1 are done
-- Current phase: 2
+- Phase 0 ,1 ,2 are done
+- Current phase: 3
