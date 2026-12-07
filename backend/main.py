@@ -1,7 +1,9 @@
 import logging
+import uuid
 from collections.abc import AsyncIterator
 
-from fastapi import FastAPI
+
+from fastapi import FastAPI , HTTPException , UploadFile , status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.sse import EventSourceResponse,ServerSentEvent
 from google.genai import errors
@@ -38,6 +40,14 @@ class AskRequest(BaseModel):
         if self.mode == Mode.ASK and not self.question:
             raise ValueError("Question is required when mode is 'ask'.")
         return self
+PDF_SIGNATURE = b"%PDF-"
+CHUNK_SIZE = 1024 * 1024  # copy uploads 1 MB at a time
+
+
+class BookUploadResponse(BaseModel):
+    book_id: str
+    filename: str
+    size_bytes: int 
 
 
 @app.get("/health")
@@ -69,3 +79,42 @@ async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
         yield ServerSentEvent(
             event="done",
             data={})
+
+@app.post("/books",status_code=status.HTTP_201_CREATED)
+def upload_book(file:UploadFile) -> BookUploadResponse:
+    header =  file.file.read(len(PDF_SIGNATURE))
+    if header != PDF_SIGNATURE:
+        raise HTTPException(
+            status_code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Only  PDF Files are supported",
+        )
+
+    book_id = uuid.uuid4().hex
+    config.UPLOAD_DIR.mkdir(parents=True,exist_ok=True)
+    path = config.UPLOAD_DIR / f"{book_id}.pdf"
+    size = len(header)
+
+    try:
+        with path.open("wb") as out:
+            out.write(header)
+            while (True):
+                chunk = file.file.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > config.MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                            status_code = status.HTTP_413_CONTENT_TOO_LARGE,
+                            detail=f"File size should not excede {config.MAX_UPLOAD_BYTES}",
+                        )
+                out.write(chunk)
+
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+
+    return BookUploadResponse(
+        book_id=book_id,
+        filename=file.filename or "book.pdf",
+        size_bytes=size
+    )        
