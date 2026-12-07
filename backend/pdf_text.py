@@ -1,6 +1,7 @@
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+import re
 
 import pymupdf
 
@@ -14,7 +15,7 @@ def extract_pages(pdf_path :Path) -> list[PageText]:
     with pymupdf.open(pdf_path) as doc:
         for page in doc:
             raw = page.get_text(sort=True)
-            trimmed = raw.strip()
+            trimmed = re.sub(r"\s+", " ", raw).strip()
             pages.append(PageText(page_number=page.number+1,text=trimmed))
 
     return pages
