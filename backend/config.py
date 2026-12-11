@@ -14,6 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "uploads"
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB") or "50")
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+CHROMA_DIR = BASE_DIR / "chroma_data"
 
 
 ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
