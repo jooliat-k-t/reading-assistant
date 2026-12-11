@@ -2,7 +2,9 @@ import chromadb
 
 import config
 from chunking import Chunk
-from embeddings import embed_documents
+from embeddings import embed_documents,embed_query
+from dataclasses import dataclass
+from typing import Any
 
 _client = chromadb.PersistentClient(
     path=str(config.CHROMA_DIR),
@@ -48,6 +50,47 @@ def save_chunks(book_id: str, chunks: list[Chunk]) -> int:
 def delete_book(book_id: str) -> None:
     _collection.delete(where={"book_id": book_id})
 
+@dataclass(frozen=True)
+class RetrievedChunk:
+    text: str
+    page_start: int
+    page_end: int
+    distance: float
+    
+def search(
+    book_id: str,
+    question: str,
+    page_from: int | None = None,
+    page_to: int | None = None,
+    k: int = 5,
+) -> list[RetrievedChunk]:
+    """Return the k chunks of `book_id` closest to `question`, limited to a page range."""
+      
+    conditions: list[dict[str, Any]] = [{"book_id": book_id}]
+    if page_to is not None:
+        conditions.append({"page_start": {"$lte": page_to}})
+    if page_from is not None:
+        conditions.append({"page_end": {"$gte": page_from}})
+    where: dict[str, Any] = conditions[0] if len(conditions) == 1 else {"$and": conditions}
+    
+    result = _collection.query(
+        query_embeddings=[embed_query(question)],
+        n_results=k,
+        where=where,
+        include=["documents", "metadatas", "distances"],
+    )
+    docs = (result["documents"] or [[]])[0]
+    metas = (result["metadatas"] or [[]])[0]
+    dists = (result["distances"] or [[]])[0]
+    return [
+        RetrievedChunk(
+            text=doc,
+            page_start=int(meta["page_start"]),
+            page_end=int(meta["page_end"]),
+            distance=dist,
+        )
+        for doc, meta, dist in zip(docs, metas, dists)
+    ]
 
 if __name__ == "__main__":
     import sys
