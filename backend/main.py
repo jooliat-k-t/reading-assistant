@@ -1,6 +1,7 @@
 import logging
 import uuid
 from collections.abc import AsyncIterator
+import asyncio
 
 
 from fastapi import FastAPI , HTTPException , UploadFile , status
@@ -10,8 +11,9 @@ from google.genai import errors
 from pydantic import BaseModel, ConfigDict, Field,model_validator
 
 import config
-from llm import stream_gemini
-from prompts import Mode
+from llm import stream_gemini,stream_chat
+from prompts import Mode,build_chat_prompt
+from vector_store import search
 
 
 
@@ -43,6 +45,22 @@ class AskRequest(BaseModel):
 PDF_SIGNATURE = b"%PDF-"
 CHUNK_SIZE = 1024 * 1024  # copy uploads 1 MB at a time
 
+TOP_K = 5  # how many chunks to give Gemini
+
+
+class ChatRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    book_id: str = Field(pattern=r"^[a-z0-9-]{1,64}$")
+    question: str = Field(min_length=1, max_length=1_000)
+    page_from: int | None = Field(default=None, ge=1)
+    page_to: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def check_page_range(self) -> "ChatRequest":
+        if self.page_from is not None and self.page_to is not None and self.page_from > self.page_to:
+            raise ValueError("page_from must be less than or equal to page_to.")
+        return self
 
 class BookUploadResponse(BaseModel):
     book_id: str
@@ -79,6 +97,62 @@ async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
         yield ServerSentEvent(
             event="done",
             data={})
+@app.post("/chat", response_class=EventSourceResponse)
+async def chat(request: ChatRequest) -> AsyncIterator[ServerSentEvent]:
+    # 1. Retrieve: find the chunks closest to the question, in this book and page range.
+    #    search() is slow, blocking work, so run it in a separate thread.
+    try:
+        chunks = await asyncio.to_thread(
+            search,
+            request.book_id,
+            request.question,
+            request.page_from,
+            request.page_to,
+            TOP_K,
+        )
+    except errors.APIError:
+        logger.exception("Error while embedding the question")
+        yield ServerSentEvent(
+            event="error",
+            data={"message": "Search failed. Please try again later."},
+        )
+        return
+
+    # 2. Nothing in range (wrong book_id, or pages beyond the end of the book).
+    if not chunks:
+        yield ServerSentEvent(
+            event="error",
+            data={"message": "No text found for this book in the selected pages."},
+        )
+        return
+
+    # 3. Tell the client which pages the answer is based on.
+    yield ServerSentEvent(
+        event="sources",
+        data={"pages": [{"page_start": c.page_start, "page_end": c.page_end} for c in chunks]},
+    )
+
+    # 4. Generate: stream Gemini's answer, exactly like /ask does.
+    got_text = False
+    try:
+        async for text in stream_chat(build_chat_prompt(request.question, chunks)):
+            got_text = True
+            yield ServerSentEvent(event="chunk", data={"text": text})
+    except errors.APIError:
+        logger.exception("Error while streaming from the Gemini API")
+        yield ServerSentEvent(
+            event="error",
+            data={"message": "AI service failed to answer. Please try again later."},
+        )
+        return
+
+    if not got_text:
+        yield ServerSentEvent(
+            event="error",
+            data={"message": "AI service returned an empty answer. Please try again later."},
+        )
+    else:
+        yield ServerSentEvent(event="done", data={})
 
 @app.post("/books",status_code=status.HTTP_201_CREATED)
 def upload_book(file:UploadFile) -> BookUploadResponse:
