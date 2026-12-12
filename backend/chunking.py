@@ -17,6 +17,14 @@ class Chunk:
     page_end: int
     text: str
 
+@dataclass(frozen=True)
+class RetrievedChunk:
+    """A chunk returned by search, with its distance to the question (lower = closer)."""
+    text: str
+    page_start: int
+    page_end: int
+    distance: float    
+
 
 def chunk_pages(book_id: str, pages: list[PageText]) -> list[Chunk]:
     """Split the book into overlapping word windows, each tagged with its pages."""

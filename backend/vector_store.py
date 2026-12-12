@@ -1,9 +1,8 @@
 import chromadb
 
 import config
-from chunking import Chunk
+from chunking import Chunk,RetrievedChunk
 from embeddings import embed_documents,embed_query
-from dataclasses import dataclass
 from typing import Any
 
 _client = chromadb.PersistentClient(
@@ -50,12 +49,7 @@ def save_chunks(book_id: str, chunks: list[Chunk]) -> int:
 def delete_book(book_id: str) -> None:
     _collection.delete(where={"book_id": book_id})
 
-@dataclass(frozen=True)
-class RetrievedChunk:
-    text: str
-    page_start: int
-    page_end: int
-    distance: float
+
     
 def search(
     book_id: str,

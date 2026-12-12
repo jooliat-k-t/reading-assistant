@@ -1,8 +1,6 @@
-from __future__ import annotations
+
 from enum import Enum
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from vector_store import RetrievedChunk
+from chunking import RetrievedChunk
 
 
 class Mode(str, Enum):
