@@ -11,6 +11,14 @@ type SseEvent = {
     event: string;
     data: string;
 }
+
+export type UploadedBook = {
+    book_id: string;
+    filename: string;
+    size_bytes: number;
+    page_count: number;
+    chunk_count: number;
+};
 //raw is "event: chunk\ndata: {...}"
 function parseSseEvent(raw: string): SseEvent {
     let event = "message"
@@ -68,4 +76,24 @@ export async function streamAsk(
     }
     
     throw new Error("Unexpected end of stream");
+}
+
+export async function uploadBook(file: File): Promise<UploadedBook> {
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const response = await fetch(`${API_URL}/books`, {
+        method: "POST",
+        body: formData,
+    });
+
+    if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        const detail = body?.detail;
+        throw new Error(
+            typeof detail === "string" ? detail : `Upload failed with status ${response.status}`,
+        );
+    }
+
+    return response.json();
 }

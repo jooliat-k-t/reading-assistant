@@ -1,9 +1,10 @@
 "use client"
 import dynamic from "next/dynamic";
-import {streamAsk} from "@/lib/api";
+import {streamAsk,UploadedBook} from "@/lib/api";
 import type {Mode} from "@/lib/modes";
 import { useRef,useState } from "react";
 import AiPanel,{type AnswerStatus , type AskedRequest} from "@/components/AiPanel"
+import UploadButton from "@/components/UploadButton";
 
 
 // this kind of import loads at runtime instead of build time, so it won't be included in the server bundle
@@ -12,7 +13,10 @@ const PdfViewer = dynamic(() => import("@/components/PdfViewer"),{
     loading: () => <p className="text-sm opacity-70">Loading PDF...</p>
 })
 
+type OpenBook = UploadedBook & { file: File };
+
 export default function Reader() {
+  const [book, setBook] = useState<OpenBook | null>(null);
   const [status, setStatus] = useState<AnswerStatus>("idle");
   const [request, setRequest] = useState<AskedRequest | null>(null);
   const [answer, setAnswer] = useState("");
@@ -73,12 +77,18 @@ export default function Reader() {
       startRequest("ask", request.selected_text, question);
     }
   };
-
-
   
     return (
     <>
       <section aria-label="Book content" className="flex-1 overflow-y-auto p-8">
+        <div className="mb-4 flex items-center gap-3 text-sm">
+          <UploadButton onUploaded={(uploaded, file) => setBook({ ...uploaded, file })} />
+          {book && (
+            <p className="opacity-70">
+              {book.filename}: {book.page_count} pages, {book.chunk_count} chunks
+            </p>
+          )}
+        </div>
         <PdfViewer file="/prideAndPrejudice.pdf" onAction={handleAction} />
       </section>
       <AiPanel status={status} request={request} answer={answer} error={error} onAsk={handleAsk} />
