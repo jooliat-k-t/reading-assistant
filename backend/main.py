@@ -13,8 +13,17 @@ from pydantic import BaseModel, ConfigDict, Field,model_validator
 import config
 from llm import stream_gemini,stream_chat
 from prompts import Mode,build_chat_prompt
-from vector_store import search
+from vector_store import search , save_chunks
 
+
+from typing import Annotated
+from fastapi import Path as PathParam
+from chapters import Chapter, extract_chapters
+
+import pymupdf
+
+from chunking import chunk_pages
+from pdf_text import extract_pages
 
 
 
@@ -46,12 +55,13 @@ PDF_SIGNATURE = b"%PDF-"
 CHUNK_SIZE = 1024 * 1024  # copy uploads 1 MB at a time
 
 TOP_K = 5  # how many chunks to give Gemini
+BOOK_ID_PATTERN = r"^[a-z0-9-]{1,64}$"
 
 
 class ChatRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    book_id: str = Field(pattern=r"^[a-z0-9-]{1,64}$")
+    book_id: str = Field(pattern=BOOK_ID_PATTERN)
     question: str = Field(min_length=1, max_length=1_000)
     page_from: int | None = Field(default=None, ge=1)
     page_to: int | None = Field(default=None, ge=1)
@@ -66,6 +76,8 @@ class BookUploadResponse(BaseModel):
     book_id: str
     filename: str
     size_bytes: int 
+    page_count : int
+    chunk_count : int
 
 
 @app.get("/health")
@@ -187,8 +199,36 @@ def upload_book(file:UploadFile) -> BookUploadResponse:
         path.unlink(missing_ok=True)
         raise
 
+        # Process the book: extract text → split into chunks → embed + store in ChromaDB.
+    try:
+        pages = extract_pages(path)
+        chunks = chunk_pages(book_id, pages)
+        chunk_count = save_chunks(book_id, chunks)
+    except pymupdf.FileDataError:
+        path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="This file looks like a PDF but could not be read.",
+        )
+    except errors.APIError:
+        logger.exception("Embedding failed for book %s", book_id)
+        path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not process the book right now. Please try again in a minute.",
+        )
+
     return BookUploadResponse(
         book_id=book_id,
         filename=file.filename or "book.pdf",
-        size_bytes=size
+        size_bytes=size,
+        page_count=len(pages),
+        chunk_count=chunk_count,
     )        
+
+@app.get("/books/{book_id}/chapters")
+def get_chapters(book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)]) -> list[Chapter]:
+    path = config.UPLOAD_DIR / f"{book_id}.pdf"
+    if not path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found.")
+    return extract_chapters(path)
