@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 import asyncio
 
 
-from fastapi import FastAPI , HTTPException , UploadFile , status
+from fastapi import FastAPI , HTTPException , UploadFile , status,Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.sse import EventSourceResponse,ServerSentEvent
 from google.genai import errors
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field,model_validator
 import config
 from llm import stream_gemini,stream_chat
 from prompts import Mode,build_chat_prompt
-from vector_store import search , save_chunks
+from vector_store import search , save_chunks,book_exists
 
 
 from typing import Annotated
@@ -109,8 +109,19 @@ async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
         yield ServerSentEvent(
             event="done",
             data={})
+
+def require_indexed_book(request: ChatRequest) -> ChatRequest:
+    """Stop with 404 before streaming starts if the book has no embeddings."""
+    if not book_exists(request.book_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This book isn't available for chat. Try uploading it again.",
+        )
+    return request
+        
 @app.post("/chat", response_class=EventSourceResponse)
-async def chat(request: ChatRequest) -> AsyncIterator[ServerSentEvent]:
+async def chat(
+    request: Annotated[ChatRequest,Depends(require_indexed_book)]) -> AsyncIterator[ServerSentEvent]:
     # 1. Retrieve: find the chunks closest to the question, in this book and page range.
     #    search() is slow, blocking work, so run it in a separate thread.
     try:

@@ -49,7 +49,11 @@ def save_chunks(book_id: str, chunks: list[Chunk]) -> int:
 def delete_book(book_id: str) -> None:
     _collection.delete(where={"book_id": book_id})
 
+def book_exists(book_id: str) -> bool:
+    """True if at least one chunk of this book is stored."""
+    result = _collection.get(where={"book_id": book_id},limit=1,include=[])
 
+    return (len(result["ids"]) > 0)
     
 def search(
     book_id: str,
