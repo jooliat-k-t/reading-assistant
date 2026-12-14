@@ -1,7 +1,7 @@
 "use client"
 import TopBar from "@/components/TopBar";
 import dynamic from "next/dynamic";
-import {streamAsk,UploadedBook,getChapters,streamChat} from "@/lib/api";
+import {streamAsk,UploadedBook} from "@/lib/api";
 import type {Mode} from "@/lib/modes";
 import { useRef,useState } from "react";
 import AiPanel,{type AnswerStatus , type AskedRequest} from "@/components/AiPanel"
@@ -40,6 +40,7 @@ export default function Reader() {
     setStatus("loading");
 
     try {
+
       await streamAsk({ mode, selected_text: selectedText, question }, (chunk) => {
         if (isCurrent()) {
           setAnswer((prev) => prev + chunk);
@@ -91,12 +92,7 @@ export default function Reader() {
     setStatus("idle");
     setPageNumber(1);
     setBook({ ...uploaded, file });
-    getChapters(uploaded.book_id).then((c) => console.log("chapters", c));
-    streamChat(
-      { book_id: uploaded.book_id, question: "Where is Vasher at the start?" },
-      (text) => console.log("chunk", text),
-      (pages) => console.log("sources", pages),
-    ).catch(console.error);
+    
         
     
     
@@ -111,7 +107,7 @@ export default function Reader() {
             <UploadButton onUploaded={handleUploaded} />
             {book && (
               <p className="opacity-70">
-                {book.page_count} pages, {book.chunk_count} chunks (Reader sees page {pageNumber})
+                {book.page_count} pages, {book.chunk_count} chunks 
 
               </p>
             )}

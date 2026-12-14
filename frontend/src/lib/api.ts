@@ -150,7 +150,7 @@ export async function streamChat(
         signal
     });
     
-    await readAnswer(response,onChunk)
+    await readAnswer(response,onChunk,onSources)
 
 }
 
