@@ -12,19 +12,8 @@ logger = logging.getLogger(__name__)
 EMBED_BATCH_SIZE = 50  # Gemini's hard limit per request
 MAX_RETRIES = 5
 
-import logging
-import math
-import time
 
-from google.genai import errors, types
 
-import config
-from llm import client
-
-logger = logging.getLogger(__name__)
-
-EMBED_BATCH_SIZE = 100  # Gemini's hard limit per request
-MAX_RETRIES = 5
 
 
 def _embed_batch(texts: list[str], task_type: str) -> list[list[float]]:
