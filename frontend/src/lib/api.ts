@@ -19,6 +19,23 @@ export type UploadedBook = {
     page_count: number;
     chunk_count: number;
 };
+
+export type PageRange = {
+    page_start: number;
+    page_end: number;
+};
+
+export type Chapter = PageRange & {
+    title: string;
+    level: number;
+};
+
+export type ChatRequest = {
+    book_id: string;
+    question: string;
+    page_from?: number;
+    page_to?: number;
+};
 //raw is "event: chunk\ndata: {...}"
 function parseSseEvent(raw: string): SseEvent {
     let event = "message"
@@ -31,6 +48,53 @@ function parseSseEvent(raw: string): SseEvent {
         }
     }
     return { event, data: dataLines.join("\n") };
+}
+
+// Turns a failed response into an Error with the backend's own message.
+async function toError(response: Response): Promise<Error> {
+    const body = await response.json().catch(() => null);
+    const detail = body?.detail;
+    return new Error(
+        typeof detail === "string" ? detail : `Request failed with status ${response.status}`,
+    );
+}
+
+// Reads the event stream that /ask and /chat both send.
+async function readAnswer(
+    response: Response,
+    onChunk: (text: string) => void,
+    onSources?: (pages: PageRange[]) => void,
+): Promise<void> {
+    if (!response.ok || !response.body) {
+        throw await toError(response);
+    }
+
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+
+    while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+            const { event, data } = parseSseEvent(buffer.slice(0, boundary));
+            buffer = buffer.slice(boundary + 2);
+            if (event === "chunk") {
+                onChunk(JSON.parse(data).text);
+            } else if (event === "sources") {
+                onSources?.(JSON.parse(data).pages);
+            } else if (event === "error") {
+                throw new Error(JSON.parse(data).message);
+            } else if (event === "done") {
+                return;
+            }
+            boundary = buffer.indexOf("\n\n");
+        }
+    }
+
+    throw new Error("Unexpected end of stream");
 }
 
 export async function streamAsk(
@@ -48,34 +112,7 @@ export async function streamAsk(
         signal
     });
     
-    if (!response.ok || !response.body) {
-        throw new Error(`Request failed with status ${response.status}`);
-    }
-
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = "";
-
-    while (true) {
-        const {value,done} = await reader.read();
-        if (done) break;
-        buffer += value;
-
-        let boundary = buffer.indexOf("\n\n");
-        while (boundary !== -1) {
-            const {event, data} = parseSseEvent(buffer.slice(0, boundary));
-            buffer = buffer.slice(boundary + 2);
-            if (event === "chunk") {
-                onChunk(JSON.parse(data).text);
-            } else if (event === "error") {
-                throw new Error(JSON.parse(data).message);
-            }else if (event === "done") {
-                return;
-            }
-            boundary = buffer.indexOf("\n\n")
-        }   
-    }
-    
-    throw new Error("Unexpected end of stream");
+    await readAnswer(response,onChunk)
 }
 
 export async function uploadBook(file: File): Promise<UploadedBook> {
@@ -95,5 +132,32 @@ export async function uploadBook(file: File): Promise<UploadedBook> {
         );
     }
 
+    return response.json();
+}
+
+export async function streamChat(
+    request: ChatRequest,
+    onChunk: (text: string) => void,
+    onSources: (pages: PageRange[]) => void,
+    signal?: AbortSignal,
+): Promise<void> {
+    const response = await fetch(`${API_URL}/chat`,{
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify(request),
+        signal
+    });
+    
+    await readAnswer(response,onChunk)
+
+}
+
+export async function getChapters(bookId: string): Promise<Chapter[]> {
+    const response = await fetch(`${API_URL}/books/${bookId}/chapters`);
+    if (!response.ok) {
+        throw await toError(response);
+    }
     return response.json();
 }
