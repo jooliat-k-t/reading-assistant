@@ -14,7 +14,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 ).toString();
 
 type PdfViewerProps = {
-    file: string;
+    file: File;
     onAction : (mode: Mode, selected_text: string) => void;  // NEW
 };
 

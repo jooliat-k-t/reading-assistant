@@ -1,10 +1,11 @@
 "use client"
+import TopBar from "@/components/TopBar";
 import dynamic from "next/dynamic";
 import {streamAsk,UploadedBook} from "@/lib/api";
 import type {Mode} from "@/lib/modes";
 import { useRef,useState } from "react";
 import AiPanel,{type AnswerStatus , type AskedRequest} from "@/components/AiPanel"
-import UploadButton from "@/components/UploadButton";
+import UploadButton from "@/components/UploadButton" 
 
 
 // this kind of import loads at runtime instead of build time, so it won't be included in the server bundle
@@ -77,22 +78,40 @@ export default function Reader() {
       startRequest("ask", request.selected_text, question);
     }
   };
+
+    // Called by the upload button when a new book is ready.
+  const handleUploaded = (uploaded: UploadedBook, file: File) => {
+    controllerRef.current?.abort();   // stop any answer that is still streaming
+    controllerRef.current = null;
+
+    setRequest(null);
+    setAnswer("");
+    setError(null);
+    setStatus("idle");
+    setBook({ ...uploaded, file });
+  };
   
-    return (
-    <>
-      <section aria-label="Book content" className="flex-1 overflow-y-auto p-8">
-        <div className="mb-4 flex items-center gap-3 text-sm">
-          <UploadButton onUploaded={(uploaded, file) => setBook({ ...uploaded, file })} />
-          {book && (
-            <p className="opacity-70">
-              {book.filename}: {book.page_count} pages, {book.chunk_count} chunks
-            </p>
+  return (
+    <div className="flex h-dvh flex-col">
+      <TopBar title={book?.filename ?? "No Book Open"} />
+      <main className="flex min-h-0 flex-1">
+        <section aria-label="Book content" className="flex-1 overflow-y-auto p-8">
+          <div className="mb-4 flex items-center gap-3 text-sm">
+            <UploadButton onUploaded={handleUploaded} />
+            {book && (
+              <p className="opacity-70">
+                {book.page_count} pages, {book.chunk_count} chunks
+              </p>
+            )}
+          </div>
+          {book ? (
+            <PdfViewer key={book.book_id} file={book.file} onAction={handleAction} />
+          ) : (
+            <p className="text-sm opacity-70">Upload a PDF to start reading.</p>
           )}
-        </div>
-        <PdfViewer file="/prideAndPrejudice.pdf" onAction={handleAction} />
-      </section>
-      <AiPanel status={status} request={request} answer={answer} error={error} onAsk={handleAsk} />
-    </>
+        </section>
+        <AiPanel status={status} request={request} answer={answer} error={error} onAsk={handleAsk} />
+      </main>
+    </div>
   );
-   
 }
