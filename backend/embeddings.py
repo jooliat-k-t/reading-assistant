@@ -9,7 +9,7 @@ from llm import client
 
 logger = logging.getLogger(__name__)
 
-EMBED_BATCH_SIZE = 100  # Gemini's hard limit per request
+EMBED_BATCH_SIZE = 50  # Gemini's hard limit per request
 MAX_RETRIES = 5
 
 import logging
