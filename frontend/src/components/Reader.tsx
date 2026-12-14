@@ -18,6 +18,7 @@ type OpenBook = UploadedBook & { file: File };
 
 export default function Reader() {
   const [book, setBook] = useState<OpenBook | null>(null);
+  const [pageNumber, setPageNumber] = useState(1);
   const [status, setStatus] = useState<AnswerStatus>("idle");
   const [request, setRequest] = useState<AskedRequest | null>(null);
   const [answer, setAnswer] = useState("");
@@ -88,6 +89,7 @@ export default function Reader() {
     setAnswer("");
     setError(null);
     setStatus("idle");
+    setPageNumber(1);
     setBook({ ...uploaded, file });
   };
   
@@ -100,12 +102,13 @@ export default function Reader() {
             <UploadButton onUploaded={handleUploaded} />
             {book && (
               <p className="opacity-70">
-                {book.page_count} pages, {book.chunk_count} chunks
+                {book.page_count} pages, {book.chunk_count} chunks (Reader sees page {pageNumber})
+
               </p>
             )}
           </div>
           {book ? (
-            <PdfViewer key={book.book_id} file={book.file} onAction={handleAction} />
+            <PdfViewer key={book.book_id} file={book.file} pageNumber={pageNumber} onPageChange={setPageNumber} onAction={handleAction} />
           ) : (
             <p className="text-sm opacity-70">Upload a PDF to start reading.</p>
           )}
