@@ -14,7 +14,9 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 ).toString();
 
 type PdfViewerProps = {
-    file: string;
+    file: File;
+    pageNumber : number;
+    onPageChange : (page:number) => void;
     onAction : (mode: Mode, selected_text: string) => void;  // NEW
 };
 
@@ -27,22 +29,23 @@ type ActiveSelection = {                                  // NEW
 const MENU_WIDTH = 320; // approximate width of the SelectionMenu in px
 
 
-export default function PdfViewer({ file,onAction }: PdfViewerProps) {
+export default function PdfViewer({ file,pageNumber,onPageChange, onAction }: PdfViewerProps) {
     const [numPages, setNumPages] = useState<number | null>(null);
-    const [pageNumber, setPageNumber] = useState(1);
     const wrapperRef = useRef<HTMLDivElement>(null);                                       // NEW
     const [activeSelection, setActiveSelection] = useState<ActiveSelection | null>(null);
     
 
     const goToPrevPage = useCallback(() => {
         setActiveSelection(null);   
-        setPageNumber((prevPageNumber) => Math.max(prevPageNumber - 1, 1));
-    },[]);
+        onPageChange(Math.max(pageNumber-1,1));
+    },[pageNumber,onPageChange]);
 
     const goToNextPage = useCallback(() => {
         setActiveSelection(null);   
-        setPageNumber((prevPageNumber) => Math.min(prevPageNumber + 1, numPages ?? 1));
-    },[numPages]);
+        // if numPages is null use 1
+        onPageChange(Math.min(pageNumber+1,numPages?? 1)) 
+
+    },[numPages,pageNumber,onPageChange]);
 
     useEffect(()=>{
         const handleKeyDown = (e:KeyboardEvent) =>{

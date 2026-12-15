@@ -7,6 +7,15 @@ load_dotenv(dotenv_path=ENV_PATH)
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY","").strip()
 GEMINI_MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+GEMINI_EMBED_MODEL = os.getenv("GEMINI_EMBED_MODEL") or "gemini-embedding-001"
+EMBED_DIM = 768
+
+BASE_DIR = Path(__file__).resolve().parent
+UPLOAD_DIR = BASE_DIR / "uploads"
+MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB") or "50")
+MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+CHROMA_DIR = BASE_DIR / "chroma_data"
+
 
 ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
 CORS_ORIGINS = []

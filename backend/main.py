@@ -1,16 +1,29 @@
 import logging
+import uuid
 from collections.abc import AsyncIterator
+import asyncio
 
-from fastapi import FastAPI
+
+from fastapi import FastAPI , HTTPException , UploadFile , status,Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.sse import EventSourceResponse,ServerSentEvent
 from google.genai import errors
 from pydantic import BaseModel, ConfigDict, Field,model_validator
 
 import config
-from llm import stream_gemini
-from prompts import Mode
+from llm import stream_gemini,stream_chat
+from prompts import Mode,build_chat_prompt
+from vector_store import search , save_chunks,book_exists
 
+
+from typing import Annotated
+from fastapi import Path as PathParam
+from chapters import Chapter, extract_chapters
+
+import pymupdf
+
+from chunking import chunk_pages
+from pdf_text import extract_pages
 
 
 
@@ -38,6 +51,33 @@ class AskRequest(BaseModel):
         if self.mode == Mode.ASK and not self.question:
             raise ValueError("Question is required when mode is 'ask'.")
         return self
+PDF_SIGNATURE = b"%PDF-"
+CHUNK_SIZE = 1024 * 1024  # copy uploads 1 MB at a time
+
+TOP_K = 5  # how many chunks to give Gemini
+BOOK_ID_PATTERN = r"^[a-z0-9-]{1,64}$"
+
+
+class ChatRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    book_id: str = Field(pattern=BOOK_ID_PATTERN)
+    question: str = Field(min_length=1, max_length=1_000)
+    page_from: int | None = Field(default=None, ge=1)
+    page_to: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def check_page_range(self) -> "ChatRequest":
+        if self.page_from is not None and self.page_to is not None and self.page_from > self.page_to:
+            raise ValueError("page_from must be less than or equal to page_to.")
+        return self
+
+class BookUploadResponse(BaseModel):
+    book_id: str
+    filename: str
+    size_bytes: int 
+    page_count : int
+    chunk_count : int
 
 
 @app.get("/health")
@@ -69,3 +109,137 @@ async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
         yield ServerSentEvent(
             event="done",
             data={})
+
+def require_indexed_book(request: ChatRequest) -> ChatRequest:
+    """Stop with 404 before streaming starts if the book has no embeddings."""
+    if not book_exists(request.book_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This book isn't available for chat. Try uploading it again.",
+        )
+    return request
+        
+@app.post("/chat", response_class=EventSourceResponse)
+async def chat(
+    request: Annotated[ChatRequest,Depends(require_indexed_book)]) -> AsyncIterator[ServerSentEvent]:
+    # 1. Retrieve: find the chunks closest to the question, in this book and page range.
+    #    search() is slow, blocking work, so run it in a separate thread.
+    try:
+        chunks = await asyncio.to_thread(
+            search,
+            request.book_id,
+            request.question,
+            request.page_from,
+            request.page_to,
+            TOP_K,
+        )
+    except errors.APIError:
+        logger.exception("Error while embedding the question")
+        yield ServerSentEvent(
+            event="error",
+            data={"message": "Search failed. Please try again later."},
+        )
+        return
+
+    # 2. Nothing in range (wrong book_id, or pages beyond the end of the book).
+    if not chunks:
+        yield ServerSentEvent(
+            event="error",
+            data={"message": "No text found for this book in the selected pages."},
+        )
+        return
+
+    # 3. Tell the client which pages the answer is based on.
+    yield ServerSentEvent(
+        event="sources",
+        data={"pages": [{"page_start": c.page_start, "page_end": c.page_end} for c in chunks]},
+    )
+
+    # 4. Generate: stream Gemini's answer, exactly like /ask does.
+    got_text = False
+    try:
+        async for text in stream_chat(build_chat_prompt(request.question, chunks)):
+            got_text = True
+            yield ServerSentEvent(event="chunk", data={"text": text})
+    except errors.APIError:
+        logger.exception("Error while streaming from the Gemini API")
+        yield ServerSentEvent(
+            event="error",
+            data={"message": "AI service failed to answer. Please try again later."},
+        )
+        return
+
+    if not got_text:
+        yield ServerSentEvent(
+            event="error",
+            data={"message": "AI service returned an empty answer. Please try again later."},
+        )
+    else:
+        yield ServerSentEvent(event="done", data={})
+
+@app.post("/books",status_code=status.HTTP_201_CREATED)
+def upload_book(file:UploadFile) -> BookUploadResponse:
+    header =  file.file.read(len(PDF_SIGNATURE))
+    if header != PDF_SIGNATURE:
+        raise HTTPException(
+            status_code = status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Only  PDF Files are supported",
+        )
+
+    book_id = uuid.uuid4().hex
+    config.UPLOAD_DIR.mkdir(parents=True,exist_ok=True)
+    path = config.UPLOAD_DIR / f"{book_id}.pdf"
+    size = len(header)
+
+    try:
+        with path.open("wb") as out:
+            out.write(header)
+            while (True):
+                chunk = file.file.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > config.MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                            status_code = status.HTTP_413_CONTENT_TOO_LARGE,
+                            detail=f"File size should not excede {config.MAX_UPLOAD_BYTES}",
+                        )
+                out.write(chunk)
+
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+
+        # Process the book: extract text → split into chunks → embed + store in ChromaDB.
+    try:
+        pages = extract_pages(path)
+        chunks = chunk_pages(book_id, pages)
+        chunk_count = save_chunks(book_id, chunks)
+    except pymupdf.FileDataError:
+        path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="This file looks like a PDF but could not be read.",
+        )
+    except errors.APIError:
+        logger.exception("Embedding failed for book %s", book_id)
+        path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not process the book right now. Please try again in a minute.",
+        )
+
+    return BookUploadResponse(
+        book_id=book_id,
+        filename=file.filename or "book.pdf",
+        size_bytes=size,
+        page_count=len(pages),
+        chunk_count=chunk_count,
+    )        
+
+@app.get("/books/{book_id}/chapters")
+def get_chapters(book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)]) -> list[Chapter]:
+    path = config.UPLOAD_DIR / f"{book_id}.pdf"
+    if not path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found.")
+    return extract_chapters(path)
