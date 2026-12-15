@@ -1,12 +1,12 @@
 "use client"
 import TopBar from "@/components/TopBar";
 import dynamic from "next/dynamic";
-import {streamAsk,UploadedBook} from "@/lib/api";
+import {streamAsk,streamChat,UploadedBook} from "@/lib/api";
 import type {Mode} from "@/lib/modes";
 import { useRef,useState } from "react";
 import AiPanel,{type AnswerStatus , type AskedRequest} from "@/components/AiPanel"
 import UploadButton from "@/components/UploadButton" 
-
+import type { ChatScope } from "@/components/ChatForm";
 
 // this kind of import loads at runtime instead of build time, so it won't be included in the server bundle
 const PdfViewer = dynamic(() => import("@/components/PdfViewer"),{
@@ -81,6 +81,48 @@ export default function Reader() {
     }
   };
 
+
+
+
+    // Called by the chat form.
+  const handleChat = async (question: string, scope: ChatScope) => {
+    if (!book) return;
+
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const isCurrent = () => controllerRef.current === controller;
+
+    // For chat, the quote box shows the question instead of selected text.
+    setRequest({ mode: "chat", selected_text: question });
+    setAnswer("");
+    setError(null);
+    setStatus("loading");
+
+    // TODO(human): choose the page range from `scope`
+    const pages: { page_from?: number; page_to?: number } = 
+    scope=="book" 
+    ? {page_from: 1 , page_to: book.page_count } 
+    : {page_from:pageNumber , page_to: pageNumber}
+
+    try {
+      await streamChat(
+        { book_id: book.book_id, question, ...pages },
+        (chunk) => {
+          if (isCurrent()) setAnswer((prev) => prev + chunk);
+        },
+        () => {},            // sources: used in step D
+        controller.signal,
+      );
+      if (isCurrent()) setStatus("done");
+    } catch (err) {
+      if (isCurrent()) {
+        setError(err instanceof Error ? err.message : "Something went wrong while streaming.");
+        setStatus("error");
+      }
+    }
+  };
+
     // Called by the upload button when a new book is ready.
   const handleUploaded = (uploaded: UploadedBook, file: File) => {
     controllerRef.current?.abort();   // stop any answer that is still streaming
@@ -118,7 +160,7 @@ export default function Reader() {
             <p className="text-sm opacity-70">Upload a PDF to start reading.</p>
           )}
         </section>
-        <AiPanel status={status} request={request} answer={answer} error={error} onAsk={handleAsk} />
+        <AiPanel status={status} request={request} answer={answer} error={error} onAsk={handleAsk} hasBook={book !== null} onChat={handleChat}/>
       </main>
     </div>
   );
