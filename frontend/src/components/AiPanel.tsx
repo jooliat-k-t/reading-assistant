@@ -64,7 +64,7 @@ function formatRange({ page_start, page_end }: PageRange): string {
   return page_start === page_end ? `p. ${page_start}` : `pp. ${page_start}–${page_end}`;
 }
 
-export default function AiPanel({ status, request, answer, error,onAsk,hasBook,onChat,chapterTitle }: AiPanelProps) {
+export default function AiPanel({ status, request, answer, error,onAsk,hasBook,onChat,chapterTitle,sources, onPageClick }: AiPanelProps) {
     return (
         <aside
             aria-label="AI Assistant"
@@ -105,7 +105,7 @@ export default function AiPanel({ status, request, answer, error,onAsk,hasBook,o
                              </Markdown>
                          </div>
                      )}
-                                        {sources.length > 0 && (
+                       {sources.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                             <span className="opacity-60">Sources:</span>
                             {mergeRanges(sources).map((range) => (
