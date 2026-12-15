@@ -1,9 +1,9 @@
 "use client"
 import TopBar from "@/components/TopBar";
 import dynamic from "next/dynamic";
-import {streamAsk,streamChat,UploadedBook} from "@/lib/api";
+import {streamAsk,streamChat,getChapters,type Chapter,type PageRange, type UploadedBook} from "@/lib/api";
 import type {Mode} from "@/lib/modes";
-import { useRef,useState } from "react";
+import { useRef,useState,useEffect } from "react";
 import AiPanel,{type AnswerStatus , type AskedRequest} from "@/components/AiPanel"
 import UploadButton from "@/components/UploadButton" 
 import type { ChatScope } from "@/components/ChatForm";
@@ -24,6 +24,29 @@ export default function Reader() {
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
+  const [sources, setSources] = useState<PageRange[]>([]);
+  // / Load the chapter list whenever a different book is opened.
+  const bookId = book?.book_id;
+  useEffect(() => {
+    if (!bookId) return;
+    let ignore = false;               // becomes true if another book is opened first
+    getChapters(bookId)
+      .then((list) => {
+        if (!ignore) setChapters(list);
+      })
+      .catch(() => {
+        if (!ignore) setChapters([]); // no chapters: the "This chapter" option stays off
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [bookId]);
+
+  // The chapter the open page is in. findLast: a sub-chapter beats its parent,
+  // and on a page where one chapter ends and the next starts, the new one wins.
+  const currentChapter =
+    chapters.findLast((c) => c.page_start <= pageNumber && pageNumber <= c.page_end) ?? null;
 
     // Sends a request and streams the answer into the panel.
   const startRequest = async (mode: Mode, selectedText: string, question?: string) => {
@@ -38,6 +61,7 @@ export default function Reader() {
     setAnswer("");
     setError(null);
     setStatus("loading");
+    setSources([])
 
     try {
 
@@ -69,6 +93,7 @@ export default function Reader() {
       setAnswer("");
       setError(null);
       setStatus("idle");
+      setSources([])
       return;
     }
     startRequest(mode, selectedText);
@@ -98,12 +123,13 @@ export default function Reader() {
     setAnswer("");
     setError(null);
     setStatus("loading");
+    setSources([])
 
-    // TODO(human): choose the page range from `scope`
     const pages: { page_from?: number; page_to?: number } = 
-    scope=="book" 
-    ? {page_from: 1 , page_to: book.page_count } 
-    : {page_from:pageNumber , page_to: pageNumber}
+    scope=== "page"    ? {page_from:pageNumber , page_to: pageNumber}:
+    scope === "chapter" && currentChapter ? { page_from: currentChapter.page_start, page_to: currentChapter.page_end } :
+    {}
+    // :{} is same as  {page_from: 1 , page_to: book.page_count } 
 
     try {
       await streamChat(
@@ -111,7 +137,9 @@ export default function Reader() {
         (chunk) => {
           if (isCurrent()) setAnswer((prev) => prev + chunk);
         },
-        () => {},            // sources: used in step D
+        (pages) => {
+          if (isCurrent()) setSources(pages);
+        },            // sources: used in step D
         controller.signal,
       );
       if (isCurrent()) setStatus("done");
@@ -134,6 +162,8 @@ export default function Reader() {
     setStatus("idle");
     setPageNumber(1);
     setBook({ ...uploaded, file });
+    setChapters([]);
+    setSources([])
     
         
     
@@ -160,7 +190,11 @@ export default function Reader() {
             <p className="text-sm opacity-70">Upload a PDF to start reading.</p>
           )}
         </section>
-        <AiPanel status={status} request={request} answer={answer} error={error} onAsk={handleAsk} hasBook={book !== null} onChat={handleChat}/>
+        <AiPanel status={status} request={request} answer={answer} 
+          error={error} onAsk={handleAsk} hasBook={book !== null} 
+          onChat={handleChat} chapterTitle={currentChapter?.title ?? null}
+          sources={sources} onPageClick={setPageNumber}
+          />
       </main>
     </div>
   );
