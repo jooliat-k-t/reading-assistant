@@ -37,7 +37,7 @@ def extract_chapters(pdf_path: Path) -> list[Chapter]:
         else:
             # Inclusive on purpose: a chapter may end halfway down the page where
             # the next one starts, and missing text is worse than one extra page.
-            page_end = max(page_start, next_start)
+            page_end = max(page_start, next_start-1)
     
         chapters.append(
             Chapter(title=title, level=level, page_start=page_start, page_end=page_end)
