@@ -11,10 +11,11 @@ GEMINI_EMBED_MODEL = os.getenv("GEMINI_EMBED_MODEL") or "gemini-embedding-001"
 EMBED_DIM = 768
 
 BASE_DIR = Path(__file__).resolve().parent
-UPLOAD_DIR = BASE_DIR / "uploads"
+DATA_DIR = Path(os.getenv("DATA_DIR") or BASE_DIR)
+UPLOAD_DIR = DATA_DIR / "uploads"
+CHROMA_DIR = DATA_DIR / "chroma_data"
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB") or "50")
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
-CHROMA_DIR = BASE_DIR / "chroma_data"
 
 
 ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
