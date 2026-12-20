@@ -16,9 +16,17 @@ type SseEvent = {
 export type UploadedBook = {
     book_id: string;
     filename: string;
-    size_bytes: number;
     page_count: number;
     chunk_count: number;
+    size_bytes: number;
+};
+
+export type LibraryBook = {
+    book_id: string;
+    filename: string;
+    page_count: number;
+    chunk_count: number;
+    last_page: number;
 };
 
 export type PageRange = {
@@ -176,4 +184,26 @@ export async function getChapters(bookId: string): Promise<Chapter[]> {
         throw await toError(response);
     }
     return response.json();
+}
+
+
+export async function getBooks(): Promise<LibraryBook[]> {
+    const response = await fetch(`${API_URL}/books`, {
+        headers: await authHeader(),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return response.json();
+}
+
+// Downloads the PDF and wraps it in a File, the same type an upload gives us.
+export async function getBookFile(book: LibraryBook): Promise<File> {
+    const response = await fetch(`${API_URL}/books/${book.book_id}/file`, {
+        headers: await authHeader(),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return new File([await response.blob()], book.filename, { type: "application/pdf" });
 }

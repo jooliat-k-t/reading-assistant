@@ -7,6 +7,8 @@ import { useRef,useState,useEffect } from "react";
 import AiPanel,{type AnswerStatus , type AskedRequest} from "@/components/AiPanel"
 import UploadButton from "@/components/UploadButton" 
 import type { ChatScope } from "@/components/ChatForm";
+import Library from "@/components/Library";
+import { Show } from "@clerk/nextjs";
 
 // this kind of import loads at runtime instead of build time, so it won't be included in the server bundle
 const PdfViewer = dynamic(() => import("@/components/PdfViewer"),{
@@ -14,7 +16,10 @@ const PdfViewer = dynamic(() => import("@/components/PdfViewer"),{
     loading: () => <p className="text-sm opacity-70">Loading PDF...</p>
 })
 
-type OpenBook = UploadedBook & { file: File };
+
+
+type BookInfo = Omit<UploadedBook, "size_bytes">;
+type OpenBook = BookInfo & { file: File };
 
 export default function Reader() {
   const [book, setBook] = useState<OpenBook | null>(null);
@@ -152,7 +157,7 @@ export default function Reader() {
   };
 
     // Called by the upload button when a new book is ready.
-  const handleUploaded = (uploaded: UploadedBook, file: File) => {
+  const handleUploaded = (uploaded: BookInfo, file: File) => {
     controllerRef.current?.abort();   // stop any answer that is still streaming
     controllerRef.current = null;
 
@@ -160,7 +165,6 @@ export default function Reader() {
     setAnswer("");
     setError(null);
     setStatus("idle");
-    setPageNumber(1);
     setBook({ ...uploaded, file });
     setChapters([]);
     setSources([])
@@ -169,13 +173,38 @@ export default function Reader() {
     
     
   };
-  
+    // Called by the "Back to library" button.
+  const handleClose = () => {
+    // TODO(human): stop any answer, clear the panel, close the book
+    setRequest(null);
+    setAnswer("");
+    setError(null);
+    setStatus("idle");
+    setChapters([]);
+    setSources([])
+    
+    setPageNumber(1);
+    setBook(null);
+  };
   return (
     <div className="flex h-dvh flex-col">
       <TopBar title={book?.filename ?? "No Book Open"} />
       <main className="flex min-h-0 flex-1">
         <section aria-label="Book content" className="flex-1 overflow-y-auto p-8">
           <div className="mb-4 flex items-center gap-3 text-sm">
+            
+            
+            {book && (
+              <button
+                type="button"
+                onClick={handleClose}
+                className="rounded border border-black/15 px-3 py-1 dark:border-white/20"
+              >
+                Back to library
+              </button>
+            )}
+
+
             <UploadButton onUploaded={handleUploaded} />
             {book && (
               <p className="opacity-70">
@@ -187,7 +216,14 @@ export default function Reader() {
           {book ? (
             <PdfViewer key={book.book_id} file={book.file} pageNumber={pageNumber} onPageChange={setPageNumber} onAction={handleAction} />
           ) : (
-            <p className="text-sm opacity-70">Upload a PDF to start reading.</p>
+            <>
+              <Show when="signed-in">
+                <Library onOpen={handleUploaded} />
+              </Show>
+              <Show when="signed-out">
+                <p className="text-sm opacity-70">Sign in to see your books.</p>
+              </Show>
+            </>
           )}
         </section>
         <AiPanel status={status} request={request} answer={answer} 
