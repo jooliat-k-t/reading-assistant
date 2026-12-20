@@ -67,7 +67,6 @@ class Highlight(Base):
     __tablename__ = "highlights"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # TODO(human): book_id, page_number, text and note
     book_id: Mapped[str] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), index=True)
     page_number :  Mapped[int]
     text :Mapped[str] = mapped_column(Text)
