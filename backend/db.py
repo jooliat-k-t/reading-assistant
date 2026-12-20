@@ -1,5 +1,5 @@
 from sqlalchemy import create_engine, text
-
+from sqlalchemy.orm import sessionmaker
 import config
 
 
@@ -11,7 +11,7 @@ def _sqlalchemy_url(url: str) -> str:
 
 
 engine = create_engine(_sqlalchemy_url(config.DATABASE_URL), pool_pre_ping=True)
-
+SessionLocal = sessionmaker(engine)
 
 if __name__ == "__main__":
     with engine.connect() as conn:

@@ -6,7 +6,12 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+
 import config
+from db import SessionLocal
+from models import User
 logger = logging.getLogger(__name__)
 
 if not config.CLERK_ISSUER:
@@ -55,3 +60,17 @@ def get_auth_id(
         raise not_signed_in
     
     return claims["sub"]
+
+def get_user_id(auth_id: Annotated[str, Depends(get_auth_id)]) -> int:
+    """Return our own users.id for the caller, adding a row on their first visit."""
+    find_user = select(User.id).where(User.auth_id == auth_id)
+
+    with SessionLocal() as session:
+        user_id = session.scalar(find_user)
+        if user_id is None:
+            session.execute(
+                insert(User).values(auth_id=auth_id).on_conflict_do_nothing(index_elements=["auth_id"])
+            )
+            session.commit()
+            user_id = session.scalars(find_user).one()
+        return user_id

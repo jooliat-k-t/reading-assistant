@@ -13,8 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field,model_validator
 import config
 from llm import stream_gemini,stream_chat
 from prompts import Mode,build_chat_prompt
-from vector_store import search , save_chunks,book_exists
-from auth import get_auth_id
+from vector_store import search , save_chunks,book_exists,delete_book
+from auth import get_auth_id,get_user_id
+from db import SessionLocal
+from models import Book
+from sqlalchemy.exc import SQLAlchemyError
 
 
 from typing import Annotated
@@ -178,8 +181,8 @@ async def chat(
     else:
         yield ServerSentEvent(event="done", data={})
 
-@app.post("/books",status_code=status.HTTP_201_CREATED,dependencies=[Depends(get_auth_id)])
-def upload_book(file:UploadFile) -> BookUploadResponse:
+@app.post("/books",status_code=status.HTTP_201_CREATED)
+def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) -> BookUploadResponse:
     header =  file.file.read(len(PDF_SIGNATURE))
     if header != PDF_SIGNATURE:
         raise HTTPException(
@@ -228,6 +231,26 @@ def upload_book(file:UploadFile) -> BookUploadResponse:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not process the book right now. Please try again in a minute.",
+        )
+    filename = (file.filename or "book.pdf")[:255]
+    book = Book(
+        id=book_id,
+        user_id=user_id,
+        filename=filename
+        page_count=len(pages)
+        chunk_count=chunk_count
+    )
+    try:
+        with SessionLocal() as session:
+            session.add(book)
+            session.commit()
+    except SQLAlchemyError:
+        logger.exception("Could not save book %s", book_id)
+        delete_book(book_id)
+        path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not save the book right now. Please try again in a minute.",
         )
 
     return BookUploadResponse(
