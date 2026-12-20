@@ -236,8 +236,8 @@ def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) ->
     book = Book(
         id=book_id,
         user_id=user_id,
-        filename=filename
-        page_count=len(pages)
+        filename=filename,
+        page_count=len(pages),
         chunk_count=chunk_count
     )
     try:
