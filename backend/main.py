@@ -18,6 +18,7 @@ from auth import get_auth_id,get_user_id
 from db import SessionLocal
 from models import Book
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import select
 
 
 from typing import Annotated
@@ -114,8 +115,21 @@ async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
             event="done",
             data={})
 
-def require_indexed_book(request: ChatRequest) -> ChatRequest:
+def check_owner(book_id: str, user_id: int) -> None:
+    """Stop with 404 unless this book belongs to this user."""
+    with SessionLocal() as session:
+        owner_id = session.scalar(select(Book.user_id).where(Book.id == book_id))
+
+        if owner_id != user_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found.")
+          
+        
+def require_indexed_book(
+        request: ChatRequest,
+        user_id: Annotated[int, Depends(get_user_id)],
+                         ) -> ChatRequest:
     """Stop with 404 before streaming starts if the book has no embeddings."""
+    check_owner(request.book_id, user_id)
     if not book_exists(request.book_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -123,7 +137,7 @@ def require_indexed_book(request: ChatRequest) -> ChatRequest:
         )
     return request
         
-@app.post("/chat", response_class=EventSourceResponse,dependencies=[Depends(get_auth_id)])
+@app.post("/chat", response_class=EventSourceResponse,)
 async def chat(
     request: Annotated[ChatRequest,Depends(require_indexed_book)]) -> AsyncIterator[ServerSentEvent]:
     # 1. Retrieve: find the chunks closest to the question, in this book and page range.
@@ -261,8 +275,12 @@ def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) ->
         chunk_count=chunk_count,
     )        
 
-@app.get("/books/{book_id}/chapters",dependencies=[Depends(get_auth_id)])
-def get_chapters(book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)]) -> list[Chapter]:
+@app.get("/books/{book_id}/chapters",)
+def get_chapters(
+    book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)],
+    user_id: Annotated[int, Depends(get_user_id)],
+    ) -> list[Chapter]:
+    check_owner(book_id,user_id)
     path = config.UPLOAD_DIR / f"{book_id}.pdf"
     if not path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found.")
