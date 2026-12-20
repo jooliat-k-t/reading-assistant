@@ -14,6 +14,7 @@ import config
 from llm import stream_gemini,stream_chat
 from prompts import Mode,build_chat_prompt
 from vector_store import search , save_chunks,book_exists
+from auth import get_auth_id
 
 
 from typing import Annotated
@@ -243,3 +244,7 @@ def get_chapters(book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)]) ->
     if not path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found.")
     return extract_chapters(path)
+
+@app.get("/me")
+def me(auth_id: Annotated[str, Depends(get_auth_id)]) -> dict[str, str]:
+    return {"auth_id": auth_id}

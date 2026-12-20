@@ -17,7 +17,7 @@ CHROMA_DIR = DATA_DIR / "chroma_data"
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB") or "50")
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
-
+CLERK_ISSUER = os.getenv("CLERK_ISSUER", "").strip().rstrip("/")
 
 ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
 CORS_ORIGINS = []
