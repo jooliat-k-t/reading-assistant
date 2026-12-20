@@ -36,7 +36,7 @@ def downgrade() -> None:
     # WARNING: constraint name is None; this directive will fail as
     # rendered.  Add a name, or use a naming convention; see
     # https://alembic.sqlalchemy.org/en/latest/naming.html
-    op.drop_constraint(None, 'highlights', type_='foreignkey')
+    op.drop_constraint('highlights_book_id_fkey', 'highlights', type_='foreignkey')
     op.drop_index(op.f('ix_highlights_book_id'), table_name='highlights')
     op.drop_column('highlights', 'note')
     op.drop_column('highlights', 'text')
