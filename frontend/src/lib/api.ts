@@ -1,5 +1,6 @@
 import {API_URL} from "@/lib/config"
 import type {Mode} from "@/lib/modes"
+import { getToken } from "@clerk/nextjs"
 
 export type AskRequest = {
     mode: Mode;
@@ -107,6 +108,7 @@ export async function streamAsk(
         method: "POST",
         headers: {
             "Content-Type": "application/json",
+            ...(await authHeader()),
         },
         body: JSON.stringify(request),
         signal
@@ -115,12 +117,22 @@ export async function streamAsk(
     await readAnswer(response,onChunk)
 }
 
+// Gets a Clerk token and puts it in the header FastAPI reads.
+async function authHeader(): Promise<{ Authorization: string }> {
+    const token = await getToken();
+    if (!token) {
+        throw new Error("Please sign in first.");
+    }
+    return { Authorization: `Bearer ${token}` };
+}
+
 export async function uploadBook(file: File): Promise<UploadedBook> {
     const formData = new FormData();
     formData.append("file", file);
 
     const response = await fetch(`${API_URL}/books`, {
         method: "POST",
+        headers: await authHeader(),
         body: formData,
     });
 
@@ -145,6 +157,8 @@ export async function streamChat(
         method: "POST",
         headers: {
             "Content-Type": "application/json",
+            ...(await authHeader()),
+
         },
         body: JSON.stringify(request),
         signal
@@ -155,7 +169,9 @@ export async function streamChat(
 }
 
 export async function getChapters(bookId: string): Promise<Chapter[]> {
-    const response = await fetch(`${API_URL}/books/${bookId}/chapters`);
+    const response = await fetch(`${API_URL}/books/${bookId}/chapters`,{
+        headers : await authHeader()
+    });
     if (!response.ok) {
         throw await toError(response);
     }

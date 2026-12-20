@@ -35,7 +35,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type","Authorization"],
 )
 
 class AskRequest(BaseModel):   
@@ -86,7 +86,7 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/ask",response_class=EventSourceResponse)
+@app.post("/ask",response_class=EventSourceResponse,dependencies=[Depends(get_auth_id)])
 async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
     got_text = False
     try:
@@ -120,7 +120,7 @@ def require_indexed_book(request: ChatRequest) -> ChatRequest:
         )
     return request
         
-@app.post("/chat", response_class=EventSourceResponse)
+@app.post("/chat", response_class=EventSourceResponse,dependencies=[Depends(get_auth_id)])
 async def chat(
     request: Annotated[ChatRequest,Depends(require_indexed_book)]) -> AsyncIterator[ServerSentEvent]:
     # 1. Retrieve: find the chunks closest to the question, in this book and page range.
@@ -178,7 +178,7 @@ async def chat(
     else:
         yield ServerSentEvent(event="done", data={})
 
-@app.post("/books",status_code=status.HTTP_201_CREATED)
+@app.post("/books",status_code=status.HTTP_201_CREATED,dependencies=[Depends(get_auth_id)])
 def upload_book(file:UploadFile) -> BookUploadResponse:
     header =  file.file.read(len(PDF_SIGNATURE))
     if header != PDF_SIGNATURE:
@@ -238,7 +238,7 @@ def upload_book(file:UploadFile) -> BookUploadResponse:
         chunk_count=chunk_count,
     )        
 
-@app.get("/books/{book_id}/chapters")
+@app.get("/books/{book_id}/chapters",dependencies=[Depends(get_auth_id)])
 def get_chapters(book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)]) -> list[Chapter]:
     path = config.UPLOAD_DIR / f"{book_id}.pdf"
     if not path.is_file():
