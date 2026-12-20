@@ -7,6 +7,7 @@ import asyncio
 from fastapi import FastAPI , HTTPException , UploadFile , status,Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.sse import EventSourceResponse,ServerSentEvent
+from fastapi.responses import FileResponse
 from google.genai import errors
 from pydantic import BaseModel, ConfigDict, Field,model_validator
 
@@ -56,6 +57,14 @@ class AskRequest(BaseModel):
         if self.mode == Mode.ASK and not self.question:
             raise ValueError("Question is required when mode is 'ask'.")
         return self
+
+class LibraryBook(BaseModel):
+    book_id: str
+    filename: str
+    page_count: int
+    chunk_count: int
+    last_page: int
+
 PDF_SIGNATURE = b"%PDF-"
 CHUNK_SIZE = 1024 * 1024  # copy uploads 1 MB at a time
 
@@ -274,6 +283,39 @@ def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) ->
         page_count=len(pages),
         chunk_count=chunk_count,
     )        
+
+
+@app.get("/books")
+def list_books(user_id: Annotated[int, Depends(get_user_id)]) -> list[LibraryBook]:
+    query = select(Book).where(Book.user_id==user_id).order_by(Book.created_at.desc())  
+    with SessionLocal() as session:
+        books = session.scalars(query).all()
+
+    return [
+        LibraryBook(
+            book_id=book.id,
+            filename=book.filename,
+            page_count=book.page_count,
+            chunk_count=book.chunk_count,
+            last_page=book.last_page,
+        )
+        for book in books
+    ]
+
+@app.get("/books/{book_id}/file")
+def get_book_file(
+    book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)],
+    user_id: Annotated[int, Depends(get_user_id)],
+) -> FileResponse:
+    check_owner(book_id, user_id)
+    path = config.UPLOAD_DIR / f"{book_id}.pdf"
+    if not path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This book's file is no longer on the server. Please upload it again.",
+        )
+    return FileResponse(path, media_type="application/pdf")
+
 
 @app.get("/books/{book_id}/chapters",)
 def get_chapters(
