@@ -1,8 +1,11 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String, func,Text,JSON
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import DateTime, ForeignKey, String, func,Text,JSON, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+import config
 
 
 
@@ -35,6 +38,11 @@ class Book(Base):
     user: Mapped["User"] = relationship(back_populates="books")
     chats: Mapped[list["Chat"]] = relationship(back_populates="book", cascade="all, delete-orphan")
     highlights: Mapped[list["Highlight"]] = relationship(back_populates="book", cascade="all, delete-orphan")
+    # passive_deletes: let Postgres's ON DELETE CASCADE remove the chunks, instead of
+    # SQLAlchemy loading hundreds of embeddings into memory just to delete them.
+    chunks: Mapped[list["BookChunk"]] = relationship(
+        back_populates="book", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 class Chat(Base):
     __tablename__ = "chats"
@@ -73,4 +81,21 @@ class Highlight(Base):
     note :Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    book: Mapped["Book"] = relationship(back_populates="highlights")    
+    book: Mapped["Book"] = relationship(back_populates="highlights")
+
+
+class BookChunk(Base):
+    """One piece of a book's text and its embedding. Chat searches these."""
+    __tablename__ = "chunks"
+    # A book can't have two chunks with the same position.
+    __table_args__ = (UniqueConstraint("book_id", "chunk_index"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    book_id: Mapped[str] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), index=True)
+    chunk_index: Mapped[int]          # 0, 1, 2 ... in reading order
+    page_start: Mapped[int]
+    page_end: Mapped[int]
+    text: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[Any] = mapped_column(Vector(config.EMBED_DIM))   # 768 numbers
+
+    book: Mapped["Book"] = relationship(back_populates="chunks")
