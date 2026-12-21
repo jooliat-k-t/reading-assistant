@@ -16,6 +16,7 @@ from llm import stream_gemini,stream_chat
 from prompts import Mode,build_chat_prompt
 from vector_store import search , save_chunks,book_exists,delete_book
 from auth import get_auth_id,get_user_id
+from chat_store import save_exchange, load_messages
 from db import SessionLocal
 from models import Book
 from sqlalchemy.exc import SQLAlchemyError
@@ -58,6 +59,16 @@ class AskRequest(BaseModel):
             raise ValueError("Question is required when mode is 'ask'.")
         return self
     
+class PageRangeOut(BaseModel):
+    page_start: int
+    page_end: int
+
+
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+    sources: list[PageRangeOut] | None
+
 class LastPageRequest(BaseModel):
     last_page: int = Field(ge=1)
 
@@ -180,16 +191,17 @@ async def chat(
         return
 
     # 3. Tell the client which pages the answer is based on.
-    yield ServerSentEvent(
-        event="sources",
-        data={"pages": [{"page_start": c.page_start, "page_end": c.page_end} for c in chunks]},
-    )
+    # 3. Tell the client which pages the answer is based on.
+    pages = [{"page_start": c.page_start, "page_end": c.page_end} for c in chunks]
+    yield ServerSentEvent(event="sources", data={"pages": pages})
 
     # 4. Generate: stream Gemini's answer, exactly like /ask does.
     got_text = False
+    answer_parts: list[str] = []
     try:
         async for text in stream_chat(build_chat_prompt(request.question, chunks)):
             got_text = True
+            answer_parts.append(text)
             yield ServerSentEvent(event="chunk", data={"text": text})
     except errors.APIError:
         logger.exception("Error while streaming from the Gemini API")
@@ -205,6 +217,12 @@ async def chat(
             data={"message": "AI service returned an empty answer. Please try again later."},
         )
     else:
+        try:
+            await asyncio.to_thread(
+                save_exchange, request.book_id, request.question, "".join(answer_parts), pages
+            )
+        except SQLAlchemyError:
+            logger.exception("Could not save chat for book %s", request.book_id)
         yield ServerSentEvent(event="done", data={})
 
 @app.post("/books",status_code=status.HTTP_201_CREATED)
@@ -299,7 +317,7 @@ def save_last_page(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found.")
         book.last_page = min(request.last_page, book.page_count)
         session.commit()
-        
+
 @app.get("/books")
 def list_books(user_id: Annotated[int, Depends(get_user_id)]) -> list[LibraryBook]:
     query = select(Book).where(Book.user_id==user_id).order_by(Book.created_at.desc())  
@@ -331,6 +349,16 @@ def get_book_file(
         )
     return FileResponse(path, media_type="application/pdf")
 
+@app.get("/books/{book_id}/messages")
+def get_messages(
+    book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)],
+    user_id: Annotated[int, Depends(get_user_id)],
+) -> list[ChatMessage]:
+    check_owner(book_id, user_id)
+    return [
+        ChatMessage(role=m.role, content=m.content, sources=m.sources)
+        for m in load_messages(book_id)
+    ]
 
 @app.get("/books/{book_id}/chapters",)
 def get_chapters(
