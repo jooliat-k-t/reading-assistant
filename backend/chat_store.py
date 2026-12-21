@@ -17,7 +17,7 @@ def save_exchange(book_id: str, question: str, answer: str, sources: list[dict[s
             session.add(chat)
 
         chat.messages.append(Message(role="user",content=question))
-        chat.messages.append(Message(role="asssitant",content=answer,sources=sources))
+        chat.messages.append(Message(role="assitant",content=answer,sources=sources))
 
         session.commit()
 
