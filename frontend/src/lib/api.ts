@@ -239,3 +239,48 @@ export async function getMessages(bookId: string): Promise<ChatMessage[]> {
     }
     return response.json();
 }
+
+export type Highlight = {
+    id: number;
+    page_number: number;
+    text: string;
+    note: string | null;
+};
+
+// What we send to save one: everything except the id, which the database creates.
+export type NewHighlight = Omit<Highlight, "id">;
+
+export async function getHighlights(bookId: string): Promise<Highlight[]> {
+    const response = await fetch(`${API_URL}/books/${bookId}/highlights`, {
+        headers: await authHeader(),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return response.json();
+}
+
+export async function addHighlight(bookId: string, highlight: NewHighlight): Promise<Highlight> {
+    const response = await fetch(`${API_URL}/books/${bookId}/highlights`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            ...(await authHeader()),
+        },
+        body: JSON.stringify(highlight),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return response.json();
+}
+
+export async function deleteHighlight(bookId: string, highlightId: number): Promise<void> {
+    const response = await fetch(`${API_URL}/books/${bookId}/highlights/${highlightId}`, {
+        method: "DELETE",
+        headers: await authHeader(),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+}

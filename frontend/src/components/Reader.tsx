@@ -1,7 +1,8 @@
 "use client"
 import TopBar from "@/components/TopBar";
 import dynamic from "next/dynamic";
-import {streamAsk,streamChat,getChapters,saveLastPage,getMessages,type ChatMessage,type Chapter,type PageRange, type UploadedBook} from "@/lib/api";
+import {streamAsk,streamChat,getChapters,saveLastPage,getMessages,getHighlights,addHighlight,deleteHighlight,type ChatMessage,type Chapter,type Highlight,type PageRange, type UploadedBook} from "@/lib/api";
+import HighlightList, { type HighlightDraft } from "@/components/HighlightList";
 import type {Mode} from "@/lib/modes";
 import { useRef,useState,useEffect } from "react";
 import AiPanel,{type AnswerStatus , type AskedRequest} from "@/components/AiPanel"
@@ -32,8 +33,34 @@ export default function Reader() {
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [sources, setSources] = useState<PageRange[]>([]);
   const [history,setHistory] = useState<ChatMessage[]>([])
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const [draft, setDraft] = useState<HighlightDraft | null>(null);    // picked, not saved yet
+  const [savingHighlight, setSavingHighlight] = useState(false);
+  const [highlightError, setHighlightError] = useState<string | null>(null);
+  const [showHighlights, setShowHighlights] = useState(false);
   // / Load the chapter list whenever a different book is opened.
   const bookId = book?.book_id;
+  // The open book's id, readable after an await (state would be the old value there).
+  const bookIdRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    bookIdRef.current = bookId;
+  }, [bookId]);
+
+  // Load this book's highlights whenever a different book is opened.
+  useEffect(() => {
+    if (!bookId) return;
+    let ignore = false;
+    getHighlights(bookId)
+      .then((list) => {
+        if (!ignore) setHighlights(list);
+      })
+      .catch(() => {
+        if (!ignore) setHighlights([]);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [bookId]);
   useEffect(() => {
 
     if (!bookId) return;
@@ -193,8 +220,62 @@ export default function Reader() {
     }
   };
 
+  // Called by the "Highlight" button in the selection menu: show the note box.
+  const handleHighlight = (text: string, page: number) => {
+    setDraft({ text, page_number: page });
+    setHighlightError(null);
+    setShowHighlights(true);
+  };
+
+  // Called by the note box's Save button.
+  const handleSaveHighlight = async (note: string) => {
+    if (!book || !draft) return;
+    const forBook = book.book_id;
+    setSavingHighlight(true);
+    setHighlightError(null);
+    try {
+      const saved = await addHighlight(forBook, { ...draft, note: note.trim() || null });
+      if (bookIdRef.current !== forBook) return;   // user opened another book meanwhile
+      // Keep the same order as the backend: by page, then oldest first.
+      setHighlights((prev) =>
+        [...prev, saved].sort((a, b) => a.page_number - b.page_number || a.id - b.id),
+      );
+      setDraft(null);
+    } catch (err) {
+      if (bookIdRef.current === forBook) {
+        setHighlightError(err instanceof Error ? err.message : "Could not save the highlight.");
+      }
+    } finally {
+      setSavingHighlight(false);
+    }
+  };
+
+  const handleDeleteHighlight = async (id: number) => {
+    if (!book) return;
+    const forBook = book.book_id;
+    setHighlightError(null);
+    try {
+      await deleteHighlight(forBook, id);
+      if (bookIdRef.current !== forBook) return;
+      setHighlights((prev) => prev.filter((h) => h.id !== id));
+    } catch (err) {
+      if (bookIdRef.current === forBook) {
+        setHighlightError(err instanceof Error ? err.message : "Could not delete the highlight.");
+      }
+    }
+  };
+
+  // One book's highlights must never show on another book.
+  const resetHighlights = () => {
+    setHighlights([]);
+    setDraft(null);
+    setHighlightError(null);
+    setShowHighlights(false);
+  };
+
     // Called by the upload button when a new book is ready.
   const handleUploaded = (uploaded: BookInfo, file: File) => {
+    resetHighlights();
     controllerRef.current?.abort();   // stop any answer that is still streaming
     controllerRef.current = null;
 
@@ -215,6 +296,7 @@ export default function Reader() {
   };
     // Called by the "Back to library" button.
   const handleClose = () => {
+    resetHighlights();
     setRequest(null);
     setAnswer("");
     setError(null);
@@ -250,14 +332,36 @@ export default function Reader() {
 
             <UploadButton onUploaded={handleUploaded} />
             {book && (
+              <button
+                type="button"
+                onClick={() => setShowHighlights((show) => !show)}
+                aria-expanded={showHighlights}
+                className="rounded border border-black/15 px-3 py-1 dark:border-white/20"
+              >
+                Highlights ({highlights.length})
+              </button>
+            )}
+            {book && (
               <p className="opacity-70">
-                {book.page_count} pages, {book.chunk_count} chunks 
+                {book.page_count} pages, {book.chunk_count} chunks
 
               </p>
             )}
           </div>
+          {book && showHighlights && (
+            <HighlightList
+              highlights={highlights}
+              draft={draft}
+              saving={savingHighlight}
+              error={highlightError}
+              onSave={handleSaveHighlight}
+              onCancel={() => setDraft(null)}
+              onDelete={handleDeleteHighlight}
+              onPageClick={setPageNumber}
+            />
+          )}
           {book ? (
-            <PdfViewer key={book.book_id} file={book.file} pageNumber={pageNumber} onPageChange={setPageNumber} onAction={handleAction} />
+            <PdfViewer key={book.book_id} file={book.file} pageNumber={pageNumber} onPageChange={setPageNumber} onAction={handleAction} onHighlight={handleHighlight} />
           ) : (
             <>
               <Show when="signed-in">
