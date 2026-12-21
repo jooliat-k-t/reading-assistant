@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
 import QuestionForm from "@/components/QuestionForm";
 import ChatForm, { type ChatScope } from "@/components/ChatForm";
-import type { PageRange } from "@/lib/api";
+import type { PageRange,ChatMessage } from "@/lib/api";
 
 export type AnswerStatus = "idle" | "loading" | "error" | "done";
 
@@ -25,6 +25,12 @@ type AiPanelProps = {
     chapterTitle: string | null;
     sources: PageRange[];
     onPageClick: (page: number) => void;
+    history: ChatMessage[];
+};
+
+type SourceListProps = {
+  sources: PageRange[];
+  onPageClick: (page: number) => void;
 };
 
 const markdownComponents: Components = {
@@ -64,7 +70,27 @@ function formatRange({ page_start, page_end }: PageRange): string {
   return page_start === page_end ? `p. ${page_start}` : `pp. ${page_start}–${page_end}`;
 }
 
-export default function AiPanel({ status, request, answer, error,onAsk,hasBook,onChat,chapterTitle,sources, onPageClick }: AiPanelProps) {
+// The "Sources: p. 3  pp. 7–9" buttons under an answer.
+function SourceList({ sources, onPageClick }: SourceListProps) {
+  if (sources.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span className="opacity-60">Sources:</span>
+      {mergeRanges(sources).map((range) => (
+        <button
+          key={`${range.page_start}-${range.page_end}`}
+          type="button"
+          onClick={() => onPageClick(range.page_start)}
+          className="rounded border border-black/15 px-2 py-0.5 hover:bg-black/5 dark:border-white/20 dark:hover:bg-white/10"
+        >
+          {formatRange(range)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function AiPanel({ status, request, answer, error,onAsk,hasBook,onChat,chapterTitle,sources, onPageClick,history }: AiPanelProps) {
     return (
         <aside
             aria-label="AI Assistant"
@@ -72,9 +98,29 @@ export default function AiPanel({ status, request, answer, error,onAsk,hasBook,o
         >
             <h2 className="text-sm font-semibold">AI Assistant</h2>
             {hasBook && <ChatForm onSubmit={onChat} chapterTitle={chapterTitle}/>}
-
+            
+            {history.length > 0 && (
+                <ol aria-label="Earlier questions" className="mt-3 space-y-3 text-sm">
+                    {history.map((message, index) => (
+                        <li key={index}>
+                            {message.role === "user" ? (
+                                <p className="rounded bg-black/5 p-2 font-medium dark:bg-white/10">{message.content}</p>
+                            ) : (
+                                <div className="space-y-2">
+                                    <div className="prose prose-sm max-w-none dark:prose-invert">
+                                        <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                                            {message.content}
+                                        </Markdown>
+                                    </div>
+                                    <SourceList sources={message.sources ?? []} onPageClick={onPageClick} />
+                                </div>
+                            )}
+                        </li>
+                    ))}
+                </ol>
+            )}
             {!request ? (
-                <p className="mt-2 text-sm opacity-75">Start by selecting some text and asking a question.</p>
+                history.length === 0 && <p className="mt-2 text-sm opacity-75">Start by selecting some text and asking a question.</p>
             ):(
                 <div className="mt-3 space-y-3 text-sm">
                     <p className="text-xs font-medium uppercase tracking-wide opacity-60">
@@ -105,21 +151,9 @@ export default function AiPanel({ status, request, answer, error,onAsk,hasBook,o
                              </Markdown>
                          </div>
                      )}
-                       {sources.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="opacity-60">Sources:</span>
-                            {mergeRanges(sources).map((range) => (
-                                <button
-                                    key={`${range.page_start}-${range.page_end}`}
-                                    type="button"
-                                    onClick={() => onPageClick(range.page_start)}
-                                    className="rounded border border-black/15 px-2 py-0.5 hover:bg-black/5 dark:border-white/20 dark:hover:bg-white/10"
-                                >
-                                    {formatRange(range)}
-                                </button>
-                            ))}
-                        </div>
-                    )} 
+                    
+                    <SourceList sources={sources} onPageClick={onPageClick} /> 
+                    
                     {status === "error" && (
                     <p role="alert" className="rounded border border-red-500/40 bg-red-500/10 p-2 text-red-600">
                         {error}

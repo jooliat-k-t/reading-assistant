@@ -1,7 +1,7 @@
 "use client"
 import TopBar from "@/components/TopBar";
 import dynamic from "next/dynamic";
-import {streamAsk,streamChat,getChapters,saveLastPage,type Chapter,type PageRange, type UploadedBook} from "@/lib/api";
+import {streamAsk,streamChat,getChapters,saveLastPage,getMessages,type ChatMessage,type Chapter,type PageRange, type UploadedBook} from "@/lib/api";
 import type {Mode} from "@/lib/modes";
 import { useRef,useState,useEffect } from "react";
 import AiPanel,{type AnswerStatus , type AskedRequest} from "@/components/AiPanel"
@@ -31,6 +31,7 @@ export default function Reader() {
   const controllerRef = useRef<AbortController | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [sources, setSources] = useState<PageRange[]>([]);
+  const [history,setHistory] = useState<ChatMessage[]>([])
   // / Load the chapter list whenever a different book is opened.
   const bookId = book?.book_id;
   useEffect(() => {
@@ -43,6 +44,21 @@ export default function Reader() {
       })
       .catch(() => {
         if (!ignore) setChapters([]); // no chapters: the "This chapter" option stays off
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [bookId]);
+    // Load the saved conversation whenever a different book is opened.
+  useEffect(() => {
+    if (!bookId) return;
+    let ignore = false;
+    getMessages(bookId)
+      .then((list) => {
+        if (!ignore) setHistory(list);
+      })
+      .catch(() => {
+        if (!ignore) setHistory([]); // no history is better than an error while reading
       });
     return () => {
       ignore = true;
@@ -143,19 +159,32 @@ export default function Reader() {
     scope === "chapter" && currentChapter ? { page_from: currentChapter.page_start, page_to: currentChapter.page_end } :
     {}
     // :{} is same as  {page_from: 1 , page_to: book.page_count } 
-
+    let fullAnswer = "";
+    let answerSources: PageRange[] = [];
     try {
       await streamChat(
         { book_id: book.book_id, question, ...pages },
         (chunk) => {
+          fullAnswer += chunk;
           if (isCurrent()) setAnswer((prev) => prev + chunk);
         },
         (pages) => {
+          answerSources = pages;
           if (isCurrent()) setSources(pages);
-        },            // sources: used in step D
+        },            
         controller.signal,
       );
-      if (isCurrent()) setStatus("done");
+    if (isCurrent()) {
+      setHistory((prev) => [
+        ...prev,
+        {role: "user", content: question, sources: null},
+        {role: "assistant", content: fullAnswer, sources: answerSources}
+      ]);
+      setRequest(null);
+      setAnswer("");
+      setSources([]);
+      setStatus("idle");
+    }  
     } catch (err) {
       if (isCurrent()) {
         setError(err instanceof Error ? err.message : "Something went wrong while streaming.");
@@ -177,6 +206,7 @@ export default function Reader() {
     setBook({ ...uploaded, file });
     setChapters([]);
     setSources([])
+    setHistory([]);
 
     
         
@@ -194,6 +224,7 @@ export default function Reader() {
     
     setPageNumber(1);
     setBook(null);
+    setHistory([]);
 
     controllerRef.current?.abort();   // stop any answer that is still streaming
     controllerRef.current = null;
@@ -241,7 +272,7 @@ export default function Reader() {
         <AiPanel status={status} request={request} answer={answer} 
           error={error} onAsk={handleAsk} hasBook={book !== null} 
           onChat={handleChat} chapterTitle={currentChapter?.title ?? null}
-          sources={sources} onPageClick={setPageNumber}
+          sources={sources} onPageClick={setPageNumber} history={history}
           />
       </main>
     </div>

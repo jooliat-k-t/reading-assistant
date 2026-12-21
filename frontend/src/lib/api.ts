@@ -45,6 +45,12 @@ export type ChatRequest = {
     page_from?: number;
     page_to?: number;
 };
+
+export type ChatMessage = {
+    role: "user" | "assistant";
+    content: string;
+    sources: PageRange[] | null;
+};
 //raw is "event: chunk\ndata: {...}"
 function parseSseEvent(raw: string): SseEvent {
     let event = "message"
@@ -220,4 +226,16 @@ export async function saveLastPage(bookId: string, lastPage: number): Promise<vo
     if (!response.ok) {
         throw await toError(response);
     }
+}
+
+
+
+export async function getMessages(bookId: string): Promise<ChatMessage[]> {
+    const response = await fetch(`${API_URL}/books/${bookId}/messages`, {
+        headers: await authHeader(),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return response.json();
 }
