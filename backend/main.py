@@ -18,7 +18,7 @@ from vector_store import search , save_chunks,book_exists,delete_book
 from auth import get_auth_id,get_user_id
 from chat_store import save_exchange, load_messages
 from db import SessionLocal
-from models import Book
+from models import Book, Highlight
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import select
 
@@ -40,7 +40,7 @@ app = FastAPI(title="AI book reader API")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
-    allow_methods=["GET", "POST","PUT"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type","Authorization"],
 )
 
@@ -78,6 +78,19 @@ class LibraryBook(BaseModel):
     page_count: int
     chunk_count: int
     last_page: int
+
+class HighlightCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    page_number: int = Field(ge=1)
+    text: str = Field(min_length=1, max_length=5_000)
+    note: str | None = Field(default=None, max_length=5_000)
+
+class HighlightOut(BaseModel):
+    id: int
+    page_number: int
+    text: str
+    note: str | None
 
 PDF_SIGNATURE = b"%PDF-"
 CHUNK_SIZE = 1024 * 1024  # copy uploads 1 MB at a time
@@ -370,6 +383,73 @@ def get_chapters(
     if not path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found.")
     return extract_chapters(path)
+
+@app.post("/books/{book_id}/highlights", status_code=status.HTTP_201_CREATED)
+def add_highlight(
+    book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)],
+    request: HighlightCreate,
+    user_id: Annotated[int, Depends(get_user_id)],
+) -> HighlightOut:
+    with SessionLocal() as session:
+        book = session.get(Book, book_id)
+        if book is None or book.user_id != user_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found.")
+        if request.page_number > book.page_count:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="This page is not in the book.",
+            )
+        highlight = Highlight(
+            book_id=book_id,
+            page_number=request.page_number,
+            text=request.text,
+            note=request.note or None,
+        )
+        session.add(highlight)
+        session.commit()
+        return HighlightOut(
+            id=highlight.id,
+            page_number=highlight.page_number,
+            text=highlight.text,
+            note=highlight.note,
+        )
+
+@app.get("/books/{book_id}/highlights")
+def list_highlights(
+    book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)],
+    user_id: Annotated[int, Depends(get_user_id)],
+) -> list[HighlightOut]:
+    check_owner(book_id, user_id)
+    query = (
+        select(Highlight)
+        .where(Highlight.book_id == book_id)
+        .order_by(Highlight.page_number, Highlight.id)
+    )
+    with SessionLocal() as session:
+        highlights = session.scalars(query).all()
+    return [
+        HighlightOut(id=h.id, page_number=h.page_number, text=h.text, note=h.note)
+        for h in highlights
+    ]
+
+@app.delete(
+    "/books/{book_id}/highlights/{highlight_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_highlight(
+    book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)],
+    highlight_id: int,
+    user_id: Annotated[int, Depends(get_user_id)],
+) -> None:
+    check_owner(book_id, user_id)
+    with SessionLocal() as session:
+        highlight = session.get(Highlight, highlight_id)
+        # 404 (not 403) if it doesn't exist OR belongs to another book,
+        # so nobody can delete highlights by guessing ids.
+        if highlight is None or highlight.book_id != book_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Highlight not found.")
+        session.delete(highlight)
+        session.commit()
 
 @app.get("/me")
 def me(auth_id: Annotated[str, Depends(get_auth_id)]) -> dict[str, str]:
