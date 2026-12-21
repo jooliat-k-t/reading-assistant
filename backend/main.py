@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field,model_validator
 import config
 from llm import stream_gemini,stream_chat
 from prompts import Mode,build_chat_prompt
-from vector_store import search , save_chunks,book_exists,delete_book
+from vector_store import search, embed_chunks, chunk_rows, book_exists
 from auth import get_auth_id,get_user_id
 from chat_store import save_exchange, load_messages
 from db import SessionLocal
@@ -213,8 +213,8 @@ async def chat(
             request.page_to,
             TOP_K,
         )
-    except errors.APIError:
-        logger.exception("Error while embedding the question")
+    except (errors.APIError, SQLAlchemyError):   # Gemini (embedding) or Neon (search) failed
+        logger.exception("Search failed for book %s", request.book_id)
         yield ServerSentEvent(
             event="error",
             data={"message": "Search failed. Please try again later."},
@@ -297,11 +297,11 @@ def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) ->
         path.unlink(missing_ok=True)
         raise
 
-        # Process the book: extract text → split into chunks → embed + store in ChromaDB.
+    # Process the book: extract text → split into chunks → embed (Gemini). Nothing saved yet.
     try:
         pages = extract_pages(path)
         chunks = chunk_pages(book_id, pages)
-        chunk_count = save_chunks(book_id, chunks)
+        vectors = embed_chunks(book_id, chunks)
     except pymupdf.FileDataError:
         path.unlink(missing_ok=True)
         raise HTTPException(
@@ -321,7 +321,6 @@ def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) ->
         storage.upload_pdf(book_id, path)
     except httpx.HTTPError:
         logger.exception("Could not store book %s in Supabase", book_id)
-        delete_book(book_id)
         path.unlink(missing_ok=True)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -334,15 +333,16 @@ def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) ->
         user_id=user_id,
         filename=filename,
         page_count=len(pages),
-        chunk_count=chunk_count
+        chunk_count=len(chunks),
+        chunks=chunk_rows(chunks, vectors),   # saved together with the book (cascade)
     )
+    # One transaction: the book row and all its chunks are saved together, or none are.
     try:
         with SessionLocal() as session:
             session.add(book)
             session.commit()
     except SQLAlchemyError:
         logger.exception("Could not save book %s", book_id)
-        delete_book(book_id)
         path.unlink(missing_ok=True)
         try:
             storage.delete_pdf(book_id)   # no DB row, so nobody can ever open this copy
@@ -358,8 +358,8 @@ def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) ->
         filename=file.filename or "book.pdf",
         size_bytes=size,
         page_count=len(pages),
-        chunk_count=chunk_count,
-    )        
+        chunk_count=len(chunks),
+    )
 
 @app.put("/books/{book_id}/last-page", status_code=status.HTTP_204_NO_CONTENT)
 def save_last_page(
