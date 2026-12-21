@@ -39,7 +39,7 @@ app = FastAPI(title="AI book reader API")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST","PUT"],
     allow_headers=["Content-Type","Authorization"],
 )
 
@@ -57,6 +57,9 @@ class AskRequest(BaseModel):
         if self.mode == Mode.ASK and not self.question:
             raise ValueError("Question is required when mode is 'ask'.")
         return self
+    
+class LastPageRequest(BaseModel):
+    last_page: int = Field(ge=1)
 
 class LibraryBook(BaseModel):
     book_id: str
@@ -284,7 +287,19 @@ def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) ->
         chunk_count=chunk_count,
     )        
 
-
+@app.put("/books/{book_id}/last-page", status_code=status.HTTP_204_NO_CONTENT)
+def save_last_page(
+    book_id: Annotated[str, PathParam(pattern=BOOK_ID_PATTERN)],
+    request: LastPageRequest,
+    user_id: Annotated[int, Depends(get_user_id)],
+) -> None:
+    with SessionLocal() as session:
+        book = session.get(Book, book_id)
+        if book is None or book.user_id != user_id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found.")
+        book.last_page = min(request.last_page, book.page_count)
+        session.commit()
+        
 @app.get("/books")
 def list_books(user_id: Annotated[int, Depends(get_user_id)]) -> list[LibraryBook]:
     query = select(Book).where(Book.user_id==user_id).order_by(Book.created_at.desc())  

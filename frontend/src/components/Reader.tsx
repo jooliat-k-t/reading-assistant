@@ -1,7 +1,7 @@
 "use client"
 import TopBar from "@/components/TopBar";
 import dynamic from "next/dynamic";
-import {streamAsk,streamChat,getChapters,type Chapter,type PageRange, type UploadedBook} from "@/lib/api";
+import {streamAsk,streamChat,getChapters,saveLastPage,type Chapter,type PageRange, type UploadedBook} from "@/lib/api";
 import type {Mode} from "@/lib/modes";
 import { useRef,useState,useEffect } from "react";
 import AiPanel,{type AnswerStatus , type AskedRequest} from "@/components/AiPanel"
@@ -18,7 +18,7 @@ const PdfViewer = dynamic(() => import("@/components/PdfViewer"),{
 
 
 
-type BookInfo = Omit<UploadedBook, "size_bytes">;
+type BookInfo = Omit<UploadedBook, "size_bytes"> & { last_page?: number };
 type OpenBook = BookInfo & { file: File };
 
 export default function Reader() {
@@ -34,6 +34,7 @@ export default function Reader() {
   // / Load the chapter list whenever a different book is opened.
   const bookId = book?.book_id;
   useEffect(() => {
+
     if (!bookId) return;
     let ignore = false;               // becomes true if another book is opened first
     getChapters(bookId)
@@ -47,6 +48,13 @@ export default function Reader() {
       ignore = true;
     };
   }, [bookId]);
+
+    // Save the reading position shortly after the page stops changing.
+  useEffect(() => {
+    if (!bookId) return;
+    const timer = setTimeout(()=>{saveLastPage(bookId, pageNumber).catch(() => {});},500)
+    return ()=>{clearTimeout(timer)}
+  }, [bookId, pageNumber]);
 
   // The chapter the open page is in. findLast: a sub-chapter beats its parent,
   // and on a page where one chapter ends and the next starts, the new one wins.
@@ -165,9 +173,11 @@ export default function Reader() {
     setAnswer("");
     setError(null);
     setStatus("idle");
+    setPageNumber(uploaded.last_page ?? 1);
     setBook({ ...uploaded, file });
     setChapters([]);
     setSources([])
+
     
         
     
@@ -175,7 +185,6 @@ export default function Reader() {
   };
     // Called by the "Back to library" button.
   const handleClose = () => {
-    // TODO(human): stop any answer, clear the panel, close the book
     setRequest(null);
     setAnswer("");
     setError(null);
@@ -185,6 +194,9 @@ export default function Reader() {
     
     setPageNumber(1);
     setBook(null);
+
+    controllerRef.current?.abort();   // stop any answer that is still streaming
+    controllerRef.current = null;
   };
   return (
     <div className="flex h-dvh flex-col">

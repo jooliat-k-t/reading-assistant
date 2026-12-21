@@ -207,3 +207,17 @@ export async function getBookFile(book: LibraryBook): Promise<File> {
     }
     return new File([await response.blob()], book.filename, { type: "application/pdf" });
 }
+
+export async function saveLastPage(bookId: string, lastPage: number): Promise<void> {
+    const response = await fetch(`${API_URL}/books/${bookId}/last-page`, {
+        method: "PUT",
+        headers: {
+            "Content-Type": "application/json",
+            ...(await authHeader()),
+        },
+        body: JSON.stringify({ last_page: lastPage }),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+}
