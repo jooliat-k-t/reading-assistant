@@ -2,6 +2,9 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 import asyncio
+from pathlib import Path
+
+import httpx
 
 
 from fastapi import FastAPI , HTTPException , UploadFile , status,Depends
@@ -19,6 +22,7 @@ from auth import get_auth_id,get_user_id
 from chat_store import save_exchange, load_messages
 from db import SessionLocal
 from models import Book, Highlight
+import storage
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import select
 
@@ -36,6 +40,9 @@ from pdf_text import extract_pages
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="AI book reader API")
+
+if not storage.is_enabled():
+    logger.warning("SUPABASE_URL is not set: PDFs are kept only on this disk and vanish on redeploy.")
 
 app.add_middleware(
     CORSMiddleware,
@@ -150,6 +157,25 @@ async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
         yield ServerSentEvent(
             event="done",
             data={})
+
+def local_pdf(book_id: str) -> Path | None:
+    """The book's PDF on this disk, downloaded from Supabase first if the disk was wiped.
+
+    Returns None if no copy exists anywhere.
+    """
+    path = config.UPLOAD_DIR / f"{book_id}.pdf"
+    if path.is_file():
+        return path
+    try:
+        if storage.download_pdf(book_id, path):
+            return path
+    except httpx.HTTPError:
+        logger.exception("Could not download book %s from Supabase", book_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not load the book file right now. Please try again in a minute.",
+        )
+    return None
 
 def check_owner(book_id: str, user_id: int) -> None:
     """Stop with 404 unless this book belongs to this user."""
@@ -289,6 +315,19 @@ def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) ->
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not process the book right now. Please try again in a minute.",
         )
+
+    # Keep the real copy in Supabase Storage: this disk is wiped on every redeploy.
+    try:
+        storage.upload_pdf(book_id, path)
+    except httpx.HTTPError:
+        logger.exception("Could not store book %s in Supabase", book_id)
+        delete_book(book_id)
+        path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not save the book right now. Please try again in a minute.",
+        )
+
     filename = (file.filename or "book.pdf")[:255]
     book = Book(
         id=book_id,
@@ -305,6 +344,10 @@ def upload_book(file:UploadFile,user_id :Annotated[int,Depends(get_user_id)]) ->
         logger.exception("Could not save book %s", book_id)
         delete_book(book_id)
         path.unlink(missing_ok=True)
+        try:
+            storage.delete_pdf(book_id)   # no DB row, so nobody can ever open this copy
+        except httpx.HTTPError:
+            logger.exception("Could not remove book %s from Supabase", book_id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Could not save the book right now. Please try again in a minute.",
@@ -354,8 +397,8 @@ def get_book_file(
     user_id: Annotated[int, Depends(get_user_id)],
 ) -> FileResponse:
     check_owner(book_id, user_id)
-    path = config.UPLOAD_DIR / f"{book_id}.pdf"
-    if not path.is_file():
+    path = local_pdf(book_id)
+    if path is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="This book's file is no longer on the server. Please upload it again.",
@@ -379,8 +422,8 @@ def get_chapters(
     user_id: Annotated[int, Depends(get_user_id)],
     ) -> list[Chapter]:
     check_owner(book_id,user_id)
-    path = config.UPLOAD_DIR / f"{book_id}.pdf"
-    if not path.is_file():
+    path = local_pdf(book_id)
+    if path is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Book not found.")
     return extract_chapters(path)
 

@@ -19,6 +19,11 @@ MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB") or "50")
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 CLERK_ISSUER = os.getenv("CLERK_ISSUER", "").strip().rstrip("/")
 
+# Supabase Storage keeps the PDFs. Leave SUPABASE_URL empty to keep files only on this disk.
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+SUPABASE_BUCKET = os.getenv("SUPABASE_BUCKET", "books").strip()
+
 ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
 CORS_ORIGINS = []
 for origin in ORIGINS:
