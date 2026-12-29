@@ -12,8 +12,7 @@ EMBED_DIM = 768
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("DATA_DIR") or BASE_DIR)
-UPLOAD_DIR = DATA_DIR / "uploads"
-CHROMA_DIR = DATA_DIR / "chroma_data"
+UPLOAD_DIR = DATA_DIR / "uploads"   # only a cache: the real PDFs are in Supabase Storage
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB") or "50")
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
