@@ -16,5 +16,5 @@ Next.js (`frontend/`) + FastAPI (`backend/`) + Neon Postgres with pgvector + Sup
 - Never put secrets in code. Use .env files.
 
 # Progress
-- Phase 0 ,1 ,2 ,3are done
-- Current phase: 4
+- Phase 0 ,1 ,2 ,3,4,5are done
+- Current phase: 6
