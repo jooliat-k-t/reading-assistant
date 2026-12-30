@@ -2,7 +2,7 @@ name: Keep Supabase awake
 
 on:
   schedule:
-    - cron: "0 6 * * /3"         
+    - cron: "0 6 */3 * *"         
   workflow_dispatch:         # adds a "Run workflow" button for manual tests
 
 jobs:
