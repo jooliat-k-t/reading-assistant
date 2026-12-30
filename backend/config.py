@@ -12,11 +12,16 @@ EMBED_DIM = 768
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("DATA_DIR") or BASE_DIR)
-UPLOAD_DIR = DATA_DIR / "uploads"
-CHROMA_DIR = DATA_DIR / "chroma_data"
+UPLOAD_DIR = DATA_DIR / "uploads"   # only a cache: the real PDFs are in Supabase Storage
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB") or "50")
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+CLERK_ISSUER = os.getenv("CLERK_ISSUER", "").strip().rstrip("/")
 
+# Supabase Storage keeps the PDFs. Leave SUPABASE_URL empty to keep files only on this disk.
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY", "").strip()
+SUPABASE_BUCKET = os.getenv("SUPABASE_BUCKET", "books").strip()
 
 ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
 CORS_ORIGINS = []

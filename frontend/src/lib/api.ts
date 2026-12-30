@@ -1,5 +1,6 @@
 import {API_URL} from "@/lib/config"
 import type {Mode} from "@/lib/modes"
+import { getToken } from "@clerk/nextjs"
 
 export type AskRequest = {
     mode: Mode;
@@ -15,9 +16,17 @@ type SseEvent = {
 export type UploadedBook = {
     book_id: string;
     filename: string;
-    size_bytes: number;
     page_count: number;
     chunk_count: number;
+    size_bytes: number;
+};
+
+export type LibraryBook = {
+    book_id: string;
+    filename: string;
+    page_count: number;
+    chunk_count: number;
+    last_page: number;
 };
 
 export type PageRange = {
@@ -35,6 +44,12 @@ export type ChatRequest = {
     question: string;
     page_from?: number;
     page_to?: number;
+};
+
+export type ChatMessage = {
+    role: "user" | "assistant";
+    content: string;
+    sources: PageRange[] | null;
 };
 //raw is "event: chunk\ndata: {...}"
 function parseSseEvent(raw: string): SseEvent {
@@ -107,6 +122,7 @@ export async function streamAsk(
         method: "POST",
         headers: {
             "Content-Type": "application/json",
+            ...(await authHeader()),
         },
         body: JSON.stringify(request),
         signal
@@ -115,12 +131,22 @@ export async function streamAsk(
     await readAnswer(response,onChunk)
 }
 
+// Gets a Clerk token and puts it in the header FastAPI reads.
+async function authHeader(): Promise<{ Authorization: string }> {
+    const token = await getToken();
+    if (!token) {
+        throw new Error("Please sign in first.");
+    }
+    return { Authorization: `Bearer ${token}` };
+}
+
 export async function uploadBook(file: File): Promise<UploadedBook> {
     const formData = new FormData();
     formData.append("file", file);
 
     const response = await fetch(`${API_URL}/books`, {
         method: "POST",
+        headers: await authHeader(),
         body: formData,
     });
 
@@ -145,6 +171,8 @@ export async function streamChat(
         method: "POST",
         headers: {
             "Content-Type": "application/json",
+            ...(await authHeader()),
+
         },
         body: JSON.stringify(request),
         signal
@@ -155,9 +183,104 @@ export async function streamChat(
 }
 
 export async function getChapters(bookId: string): Promise<Chapter[]> {
-    const response = await fetch(`${API_URL}/books/${bookId}/chapters`);
+    const response = await fetch(`${API_URL}/books/${bookId}/chapters`,{
+        headers : await authHeader()
+    });
     if (!response.ok) {
         throw await toError(response);
     }
     return response.json();
+}
+
+
+export async function getBooks(): Promise<LibraryBook[]> {
+    const response = await fetch(`${API_URL}/books`, {
+        headers: await authHeader(),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return response.json();
+}
+
+// Downloads the PDF and wraps it in a File, the same type an upload gives us.
+export async function getBookFile(book: LibraryBook): Promise<File> {
+    const response = await fetch(`${API_URL}/books/${book.book_id}/file`, {
+        headers: await authHeader(),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return new File([await response.blob()], book.filename, { type: "application/pdf" });
+}
+
+export async function saveLastPage(bookId: string, lastPage: number): Promise<void> {
+    const response = await fetch(`${API_URL}/books/${bookId}/last-page`, {
+        method: "PUT",
+        headers: {
+            "Content-Type": "application/json",
+            ...(await authHeader()),
+        },
+        body: JSON.stringify({ last_page: lastPage }),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+}
+
+
+
+export async function getMessages(bookId: string): Promise<ChatMessage[]> {
+    const response = await fetch(`${API_URL}/books/${bookId}/messages`, {
+        headers: await authHeader(),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return response.json();
+}
+
+export type Highlight = {
+    id: number;
+    page_number: number;
+    text: string;
+    note: string | null;
+};
+
+// What we send to save one: everything except the id, which the database creates.
+export type NewHighlight = Omit<Highlight, "id">;
+
+export async function getHighlights(bookId: string): Promise<Highlight[]> {
+    const response = await fetch(`${API_URL}/books/${bookId}/highlights`, {
+        headers: await authHeader(),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return response.json();
+}
+
+export async function addHighlight(bookId: string, highlight: NewHighlight): Promise<Highlight> {
+    const response = await fetch(`${API_URL}/books/${bookId}/highlights`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            ...(await authHeader()),
+        },
+        body: JSON.stringify(highlight),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return response.json();
+}
+
+export async function deleteHighlight(bookId: string, highlightId: number): Promise<void> {
+    const response = await fetch(`${API_URL}/books/${bookId}/highlights/${highlightId}`, {
+        method: "DELETE",
+        headers: await authHeader(),
+    });
+    if (!response.ok) {
+        throw await toError(response);
+    }
 }

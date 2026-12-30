@@ -9,8 +9,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 RUN useradd --create-home --uid 1000 app \
-    && mkdir uploads chroma_data \
-    && chown app:app uploads chroma_data
+    && mkdir uploads \
+    && chown app:app uploads
 
 COPY --chown=app:app . .
 USER app

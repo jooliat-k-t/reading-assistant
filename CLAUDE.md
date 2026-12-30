@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 # Project: AI Book Reader
-Next.js (`frontend/`) + FastAPI (`backend/`) + ChromaDB + Gemini API. Docker Compose for local dev.
+Next.js (`frontend/`) + FastAPI (`backend/`) + Neon Postgres with pgvector + Supabase Storage + Clerk + Gemini API. Docker Compose for local dev.
 
 # How to work with me
 - I am a fresher learning. Teach, don't just do.
@@ -16,5 +16,5 @@ Next.js (`frontend/`) + FastAPI (`backend/`) + ChromaDB + Gemini API. Docker Com
 - Never put secrets in code. Use .env files.
 
 # Progress
-- Phase 0 ,1 ,2 ,3are done
-- Current phase: 4
+- Phase 0 ,1 ,2 ,3,4,5are done
+- Current phase: 6

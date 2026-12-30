@@ -18,6 +18,7 @@ type PdfViewerProps = {
     pageNumber : number;
     onPageChange : (page:number) => void;
     onAction : (mode: Mode, selected_text: string) => void;  // NEW
+    onHighlight?: (text: string, page: number) => void;
 };
 
 type ActiveSelection = {                                  // NEW
@@ -26,10 +27,10 @@ type ActiveSelection = {                                  // NEW
   left: number;
 };
 
-const MENU_WIDTH = 320; // approximate width of the SelectionMenu in px
+const MENU_WIDTH = 400; // approximate width of the SelectionMenu in px
 
 
-export default function PdfViewer({ file,pageNumber,onPageChange, onAction }: PdfViewerProps) {
+export default function PdfViewer({ file,pageNumber,onPageChange, onAction, onHighlight }: PdfViewerProps) {
     const [numPages, setNumPages] = useState<number | null>(null);
     const wrapperRef = useRef<HTMLDivElement>(null);                                       // NEW
     const [activeSelection, setActiveSelection] = useState<ActiveSelection | null>(null);
@@ -94,6 +95,15 @@ export default function PdfViewer({ file,pageNumber,onPageChange, onAction }: Pd
         setActiveSelection(null);
         window.getSelection()?.removeAllRanges();
     };
+
+    // The selection is always on the page being shown, so we send that page too.
+    const handleHighlight = () => {
+        if (activeSelection && onHighlight) {
+            onHighlight(activeSelection.text, pageNumber);
+        }
+        setActiveSelection(null);
+        window.getSelection()?.removeAllRanges();
+    };
     return (
         <div className="flex flex-col items-center gap-4">
             <nav aria-label="Page Navigation" className="flex items-center gap-3 text-sm">
@@ -134,6 +144,7 @@ export default function PdfViewer({ file,pageNumber,onPageChange, onAction }: Pd
                 left={activeSelection.left}
                 textLength={activeSelection.text.length}
                 onSelect={handleSelectMode}
+                onHighlight={onHighlight ? handleHighlight : undefined}
             />
             )}
             </div>
