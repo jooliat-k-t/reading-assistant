@@ -9,6 +9,7 @@ import AiPanel,{type AnswerStatus , type AskedRequest} from "@/components/AiPane
 import UploadButton from "@/components/UploadButton" 
 import type { ChatScope } from "@/components/ChatForm";
 import Library from "@/components/Library";
+import DemoCard from "@/components/DemoCard";
 import { Show } from "@clerk/nextjs";
 
 // this kind of import loads at runtime instead of build time, so it won't be included in the server bundle
@@ -20,7 +21,8 @@ const PdfViewer = dynamic(() => import("@/components/PdfViewer"),{
 
 
 type BookInfo = Omit<UploadedBook, "size_bytes"> & { last_page?: number };
-type OpenBook = BookInfo & { file: File };
+// demo: the free demo book. It needs no sign-in, and nothing about it is saved.
+type OpenBook = BookInfo & { file: File; demo?: boolean };
 
 export default function Reader() {
   const [book, setBook] = useState<OpenBook | null>(null);
@@ -40,6 +42,7 @@ export default function Reader() {
   const [showHighlights, setShowHighlights] = useState(false);
   // / Load the chapter list whenever a different book is opened.
   const bookId = book?.book_id;
+  const isDemo = book?.demo ?? false;
   // The open book's id, readable after an await (state would be the old value there).
   const bookIdRef = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -48,7 +51,7 @@ export default function Reader() {
 
   // Load this book's highlights whenever a different book is opened.
   useEffect(() => {
-    if (!bookId) return;
+    if (!bookId || isDemo) return;   // the demo book has no saved highlights
     let ignore = false;
     getHighlights(bookId)
       .then((list) => {
@@ -60,12 +63,12 @@ export default function Reader() {
     return () => {
       ignore = true;
     };
-  }, [bookId]);
+  }, [bookId, isDemo]);
   useEffect(() => {
 
     if (!bookId) return;
     let ignore = false;               // becomes true if another book is opened first
-    getChapters(bookId)
+    getChapters(bookId, isDemo)
       .then((list) => {
         if (!ignore) setChapters(list);
       })
@@ -75,10 +78,10 @@ export default function Reader() {
     return () => {
       ignore = true;
     };
-  }, [bookId]);
+  }, [bookId, isDemo]);
     // Load the saved conversation whenever a different book is opened.
   useEffect(() => {
-    if (!bookId) return;
+    if (!bookId || isDemo) return;   // demo chats aren't saved
     let ignore = false;
     getMessages(bookId)
       .then((list) => {
@@ -90,14 +93,14 @@ export default function Reader() {
     return () => {
       ignore = true;
     };
-  }, [bookId]);
+  }, [bookId, isDemo]);
 
     // Save the reading position shortly after the page stops changing.
   useEffect(() => {
-    if (!bookId) return;
+    if (!bookId || isDemo) return;   // the demo always opens at page 1
     const timer = setTimeout(()=>{saveLastPage(bookId, pageNumber).catch(() => {});},500)
     return ()=>{clearTimeout(timer)}
-  }, [bookId, pageNumber]);
+  }, [bookId, isDemo, pageNumber]);
 
   // The chapter the open page is in. findLast: a sub-chapter beats its parent,
   // and on a page where one chapter ends and the next starts, the new one wins.
@@ -125,7 +128,7 @@ export default function Reader() {
         if (isCurrent()) {
           setAnswer((prev) => prev + chunk);
         }
-      },controller.signal,
+      },controller.signal, isDemo,
     );
       if (isCurrent()) {
         setStatus("done");
@@ -200,6 +203,7 @@ export default function Reader() {
           if (isCurrent()) setSources(pages);
         },            
         controller.signal,
+        book.demo ?? false,
       );
     if (isCurrent()) {
       setHistory((prev) => [
@@ -274,7 +278,7 @@ export default function Reader() {
   };
 
     // Called by the upload button when a new book is ready.
-  const handleUploaded = (uploaded: BookInfo, file: File) => {
+  const handleUploaded = (uploaded: BookInfo, file: File, demo = false) => {
     resetHighlights();
     controllerRef.current?.abort();   // stop any answer that is still streaming
     controllerRef.current = null;
@@ -284,7 +288,7 @@ export default function Reader() {
     setError(null);
     setStatus("idle");
     setPageNumber(uploaded.last_page ?? 1);
-    setBook({ ...uploaded, file });
+    setBook({ ...uploaded, file, demo });
     setChapters([]);
     setSources([])
     setHistory([]);
@@ -330,8 +334,10 @@ export default function Reader() {
             )}
 
 
-            <UploadButton onUploaded={handleUploaded} />
-            {book && (
+            <Show when="signed-in">
+              <UploadButton onUploaded={handleUploaded} />
+            </Show>
+            {book && !book.demo && (
               <button
                 type="button"
                 onClick={() => setShowHighlights((show) => !show)}
@@ -340,6 +346,9 @@ export default function Reader() {
               >
                 Highlights ({highlights.length})
               </button>
+            )}
+            {book?.demo && (
+              <p className="opacity-70">Demo book: chats aren&apos;t saved.</p>
             )}
             {book && (
               <p className="opacity-70">
@@ -361,14 +370,17 @@ export default function Reader() {
             />
           )}
           {book ? (
-            <PdfViewer key={book.book_id} file={book.file} pageNumber={pageNumber} onPageChange={setPageNumber} onAction={handleAction} onHighlight={handleHighlight} />
+            <PdfViewer key={book.book_id} file={book.file} pageNumber={pageNumber} onPageChange={setPageNumber} onAction={handleAction} onHighlight={isDemo ? undefined : handleHighlight} />
           ) : (
             <>
+              <DemoCard onOpen={(demoBook, file) => handleUploaded(demoBook, file, true)} />
               <Show when="signed-in">
                 <Library onOpen={handleUploaded} />
               </Show>
               <Show when="signed-out">
-                <p className="text-sm opacity-70">Sign in to see your books.</p>
+                <p className="text-sm opacity-70">
+                  Sign in to upload your own books and keep your chats and highlights.
+                </p>
               </Show>
             </>
           )}
