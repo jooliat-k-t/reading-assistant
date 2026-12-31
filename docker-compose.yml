@@ -18,3 +18,18 @@ services:
     depends_on:
       - backend
     restart: unless-stopped
+
+  # Throwaway database for pytest only. Plain `docker compose up` never starts it.
+  # Start it with: docker compose up -d test-db
+  test-db:
+    image: pgvector/pgvector:pg17
+    profiles: ["test"]
+    environment:
+      # Not secrets: this database is empty, local-only and wiped on every test run.
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: reader_test
+    ports:
+      - "127.0.0.1:55432:5432"   # reachable from this computer only
+    tmpfs:
+      - /var/lib/postgresql/data  # kept in memory: fast, and gone when stopped
