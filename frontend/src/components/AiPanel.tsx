@@ -4,7 +4,7 @@ import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
 import QuestionForm from "@/components/QuestionForm";
 import ChatForm, { type ChatScope } from "@/components/ChatForm";
-import type { PageRange,ChatMessage } from "@/lib/api";
+import type { PageRange,ChatMessage,SearchPlan } from "@/lib/api";
 
 export type AnswerStatus = "idle" | "loading" | "error" | "done";
 
@@ -26,6 +26,7 @@ type AiPanelProps = {
     sources: PageRange[];
     onPageClick: (page: number) => void;
     history: ChatMessage[];
+    searchPlan: SearchPlan | null;
 };
 
 type SourceListProps = {
@@ -97,7 +98,28 @@ function SourceList({ sources, onPageClick }: SourceListProps) {
   );
 }
 
-export default function AiPanel({ status, request, answer, error,onAsk,hasBook,onChat,chapterTitle,sources, onPageClick,history }: AiPanelProps) {
+// "Searched for": shows how the question was rewritten and the other wordings used.
+function SearchPlanNote({ plan, question }: { plan: SearchPlan; question: string }) {
+  const rewritten = plan.standalone !== question;
+  return (
+    <details className="rounded-xl border border-line bg-paper px-3 py-2 text-xs text-muted">
+      <summary className="cursor-pointer select-none">
+        {rewritten ? (
+          <>Understood as <span className="font-serif italic text-ink">&ldquo;{plan.standalone}&rdquo;</span></>
+        ) : (
+          <>Searched {plan.variants.length + 1} ways</>
+        )}
+      </summary>
+      <ul className="mt-2 list-disc space-y-0.5 pl-4 marker:text-accent">
+        {[plan.standalone, ...plan.variants].map((query) => (
+          <li key={query}>{query}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+export default function AiPanel({ status, request, answer, error,onAsk,hasBook,onChat,chapterTitle,sources, onPageClick,history,searchPlan }: AiPanelProps) {
     return (
         <aside
             aria-label="AI Assistant"
@@ -112,7 +134,12 @@ export default function AiPanel({ status, request, answer, error,onAsk,hasBook,o
                     {history.map((message, index) => (
                         <li key={index}>
                             {message.role === "user" ? (
-                                <p className="ml-8 rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2 text-ink">{message.content}</p>
+                                <div className="ml-8 space-y-1.5">
+                                    <p className="rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2 text-ink">{message.content}</p>
+                                    {message.search_plan && (
+                                        <SearchPlanNote plan={message.search_plan} question={message.content} />
+                                    )}
+                                </div>
                             ) : (
                                 <div className="space-y-2">
                                     <div className={PROSE}>
@@ -145,6 +172,7 @@ export default function AiPanel({ status, request, answer, error,onAsk,hasBook,o
                     <blockquote className="line-clamp-3 border-l-2 border-accent pl-3 font-serif italic text-muted">
                         {request.selected_text}
                     </blockquote>
+                    {searchPlan && <SearchPlanNote plan={searchPlan} question={request.selected_text} />}
                     
                     {request.mode === "ask" && (
                     <QuestionForm

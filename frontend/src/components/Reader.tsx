@@ -1,7 +1,7 @@
 "use client"
 import TopBar from "@/components/TopBar";
 import dynamic from "next/dynamic";
-import {streamAsk,streamChat,getChapters,saveLastPage,getMessages,getHighlights,addHighlight,deleteHighlight,type ChatMessage,type Chapter,type Highlight,type PageRange, type UploadedBook} from "@/lib/api";
+import {streamAsk,streamChat,getChapters,saveLastPage,getMessages,getHighlights,addHighlight,deleteHighlight,type ChatMessage,type Chapter,type Highlight,type HistoryTurn,type PageRange,type SearchPlan,type UploadedBook} from "@/lib/api";
 import HighlightList, { type HighlightDraft } from "@/components/HighlightList";
 import type {Mode} from "@/lib/modes";
 import { useRef,useState,useEffect } from "react";
@@ -34,6 +34,7 @@ export default function Reader() {
   const controllerRef = useRef<AbortController | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [sources, setSources] = useState<PageRange[]>([]);
+  const [searchPlan, setSearchPlan] = useState<SearchPlan | null>(null);   // what /chat searched for
   const [history,setHistory] = useState<ChatMessage[]>([])
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [draft, setDraft] = useState<HighlightDraft | null>(null);    // picked, not saved yet
@@ -189,11 +190,19 @@ export default function Reader() {
     scope === "chapter" && currentChapter ? { page_from: currentChapter.page_start, page_to: currentChapter.page_end } :
     {}
     // :{} is same as  {page_from: 1 , page_to: book.page_count } 
+    // The last 6 messages, so the backend can turn "what did he do next?" into a full question.
+    // Older saved answers have the role misspelled, so anything not "user" counts as the assistant.
+    const recent: HistoryTurn[] = history.slice(-6).map((m) => ({
+      role: m.role === "user" ? "user" : "assistant",
+      content: m.content.slice(0, 1_500),
+    }));
+    setSearchPlan(null);
     let fullAnswer = "";
     let answerSources: PageRange[] = [];
+    let plan: SearchPlan | undefined;
     try {
       await streamChat(
-        { book_id: book.book_id, question, ...pages },
+        { book_id: book.book_id, question, ...pages, history: recent },
         (chunk) => {
           fullAnswer += chunk;
           if (isCurrent()) setAnswer((prev) => prev + chunk);
@@ -204,11 +213,15 @@ export default function Reader() {
         },            
         controller.signal,
         book.demo ?? false,
+        (searched) => {
+          plan = searched;
+          if (isCurrent()) setSearchPlan(searched);
+        },
       );
     if (isCurrent()) {
       setHistory((prev) => [
         ...prev,
-        {role: "user", content: question, sources: null},
+        {role: "user", content: question, sources: null, search_plan: plan},
         {role: "assistant", content: fullAnswer, sources: answerSources}
       ]);
       setRequest(null);
@@ -386,6 +399,7 @@ export default function Reader() {
           error={error} onAsk={handleAsk} hasBook={book !== null} 
           onChat={handleChat} chapterTitle={currentChapter?.title ?? null}
           sources={sources} onPageClick={setPageNumber} history={history}
+          searchPlan={request?.mode === "chat" ? searchPlan : null}
           />
       </main>
     </div>
