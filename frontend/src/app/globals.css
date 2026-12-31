@@ -1,27 +1,84 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
+/* "Calm & bookish" theme: warm paper, dark ink, one amber accent.
+   Components use these names (bg-paper, text-muted, border-line, bg-accent ...),
+   so the whole look can change here without touching them. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --paper: #f6f0e4;        /* page background */
+  --surface: #fffbf3;      /* cards, panels */
+  --ink: #2b2620;          /* main text */
+  --muted: #7a6e60;        /* secondary text */
+  --line: #e4d9c6;         /* borders */
+  --accent: #b06d1e;       /* amber: buttons, links, focus */
+  --accent-strong: #8f5714;
+  --accent-soft: #f4e4c4;  /* tinted backgrounds */
+  --on-accent: #fffaf0;    /* text on an amber button */
+  --shadow: 43 30 12;      /* r g b, used in soft shadows */
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --paper: #1b1814;
+    --surface: #24201a;
+    --ink: #ece3d3;
+    --muted: #a59884;
+    --line: #3a3329;
+    --accent: #e0a24b;
+    --accent-strong: #f0b866;
+    --accent-soft: #3b2f1c;
+    --on-accent: #1b1814;
+    --shadow: 0 0 0;
   }
 }
 
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --font-sans: var(--font-geist-sans);
+  --font-serif: var(--font-literata);
+  --font-mono: var(--font-geist-mono);
+  --shadow-soft: 0 1px 2px rgb(var(--shadow) / 0.06), 0 8px 24px rgb(var(--shadow) / 0.08);
+  --shadow-page: 0 2px 6px rgb(var(--shadow) / 0.08), 0 18px 48px rgb(var(--shadow) / 0.16);
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* Small shared building blocks, so every button and box looks the same.
+   @utility makes each one a real Tailwind class: hover:, disabled: etc. all work. */
+@utility btn {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm text-ink transition-colors hover:border-accent hover:text-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-40;
+}
+@utility btn-primary {
+  @apply btn border-accent bg-accent text-on-accent hover:bg-accent-strong hover:text-on-accent;
+}
+@utility btn-quiet {
+  @apply rounded-full px-3 py-1.5 text-sm text-muted transition-colors hover:bg-accent-soft hover:text-ink disabled:opacity-40;
+}
+@utility card {
+  @apply rounded-2xl border border-line bg-surface shadow-soft;
+}
+@utility field {
+  @apply w-full rounded-xl border border-line bg-paper px-3 py-2 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25;
+}
+@utility chip {
+  @apply rounded-full border border-accent/40 bg-accent-soft px-2.5 py-0.5 text-xs text-accent-strong transition-colors hover:border-accent hover:bg-accent hover:text-on-accent;
+}
+@utility eyebrow {
+  @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-muted;
 }
