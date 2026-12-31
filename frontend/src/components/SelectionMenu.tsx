@@ -16,10 +16,10 @@ export default function SelectionMenu({top,left,textLength,onSelect,onHighlight}
             aria-label="Actions for the selected text"
             style={{top,left}}
             onPointerDown={(e) => e.preventDefault()}
-            className="absolute z-10 flex gap-1 rounded-md border border-black/15 bg-white p-1 text-sm shadow-md dark:border-white/20 dark:bg-neutral-900"
+            className="absolute z-10 flex gap-0.5 rounded-full border border-line bg-surface p-1 text-sm text-ink shadow-page"
         >
           {isTooLong ? (
-            <p className="flex-col px-2 py-1 text-red-600">
+            <p className="px-3 py-1 text-red-600">
             Selection too long: {textLength.toLocaleString()} / {MAX_SELECTION_CHARS.toLocaleString()} characters
             </p>
             ) : (
@@ -29,7 +29,7 @@ export default function SelectionMenu({top,left,textLength,onSelect,onHighlight}
                             key={mode}
                             type="button"
                             onClick={() => onSelect(mode)}
-                            className="rounded px-2 py-1 hover:bg-black/5 dark:hover:bg-white/5"
+                            className="rounded-full px-3 py-1 transition-colors hover:bg-accent-soft hover:text-accent-strong"
                         >
                             {MODE_LABELS[mode]}
                         </button>
@@ -38,7 +38,7 @@ export default function SelectionMenu({top,left,textLength,onSelect,onHighlight}
                         <button
                             type="button"
                             onClick={onHighlight}
-                            className="rounded border-l border-black/15 px-2 py-1 hover:bg-yellow-200/60 dark:border-white/20 dark:hover:bg-yellow-500/20"
+                            className="ml-0.5 rounded-full border-l border-line px-3 py-1 transition-colors hover:bg-yellow-200/60 dark:hover:bg-yellow-500/20"
                         >
                             Highlight
                         </button>

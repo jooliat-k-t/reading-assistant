@@ -1,7 +1,7 @@
 "use client"
 import TopBar from "@/components/TopBar";
 import dynamic from "next/dynamic";
-import {streamAsk,streamChat,getChapters,saveLastPage,getMessages,getHighlights,addHighlight,deleteHighlight,type ChatMessage,type Chapter,type Highlight,type PageRange, type UploadedBook} from "@/lib/api";
+import {streamAsk,streamChat,getChapters,saveLastPage,getMessages,getHighlights,addHighlight,deleteHighlight,type ChatMessage,type Chapter,type Highlight,type HistoryTurn,type PageRange,type SearchPlan,type UploadedBook} from "@/lib/api";
 import HighlightList, { type HighlightDraft } from "@/components/HighlightList";
 import type {Mode} from "@/lib/modes";
 import { useRef,useState,useEffect } from "react";
@@ -15,7 +15,7 @@ import { Show } from "@clerk/nextjs";
 // this kind of import loads at runtime instead of build time, so it won't be included in the server bundle
 const PdfViewer = dynamic(() => import("@/components/PdfViewer"),{
     ssr: false,
-    loading: () => <p className="text-sm opacity-70">Loading PDF...</p>
+    loading: () => <p className="text-sm text-muted">Loading PDF...</p>
 })
 
 
@@ -34,6 +34,7 @@ export default function Reader() {
   const controllerRef = useRef<AbortController | null>(null);
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [sources, setSources] = useState<PageRange[]>([]);
+  const [searchPlan, setSearchPlan] = useState<SearchPlan | null>(null);   // what /chat searched for
   const [history,setHistory] = useState<ChatMessage[]>([])
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [draft, setDraft] = useState<HighlightDraft | null>(null);    // picked, not saved yet
@@ -189,11 +190,19 @@ export default function Reader() {
     scope === "chapter" && currentChapter ? { page_from: currentChapter.page_start, page_to: currentChapter.page_end } :
     {}
     // :{} is same as  {page_from: 1 , page_to: book.page_count } 
+    // The last 6 messages, so the backend can turn "what did he do next?" into a full question.
+    // Older saved answers have the role misspelled, so anything not "user" counts as the assistant.
+    const recent: HistoryTurn[] = history.slice(-6).map((m) => ({
+      role: m.role === "user" ? "user" : "assistant",
+      content: m.content.slice(0, 1_500),
+    }));
+    setSearchPlan(null);
     let fullAnswer = "";
     let answerSources: PageRange[] = [];
+    let plan: SearchPlan | undefined;
     try {
       await streamChat(
-        { book_id: book.book_id, question, ...pages },
+        { book_id: book.book_id, question, ...pages, history: recent },
         (chunk) => {
           fullAnswer += chunk;
           if (isCurrent()) setAnswer((prev) => prev + chunk);
@@ -204,11 +213,15 @@ export default function Reader() {
         },            
         controller.signal,
         book.demo ?? false,
+        (searched) => {
+          plan = searched;
+          if (isCurrent()) setSearchPlan(searched);
+        },
       );
     if (isCurrent()) {
       setHistory((prev) => [
         ...prev,
-        {role: "user", content: question, sources: null},
+        {role: "user", content: question, sources: null, search_plan: plan},
         {role: "assistant", content: fullAnswer, sources: answerSources}
       ]);
       setRequest(null);
@@ -316,79 +329,77 @@ export default function Reader() {
     controllerRef.current = null;
   };
   return (
-    <div className="flex h-dvh flex-col">
-      <TopBar title={book?.filename ?? "No Book Open"} />
+    <div className="flex h-dvh flex-col bg-paper text-ink">
+      <TopBar title={book?.filename ?? null} />
       <main className="flex min-h-0 flex-1">
-        <section aria-label="Book content" className="flex-1 overflow-y-auto p-8">
-          <div className="mb-4 flex items-center gap-3 text-sm">
-            
-            
-            {book && (
-              <button
-                type="button"
-                onClick={handleClose}
-                className="rounded border border-black/15 px-3 py-1 dark:border-white/20"
-              >
-                Back to library
-              </button>
-            )}
-
-
-            <Show when="signed-in">
-              <UploadButton onUploaded={handleUploaded} />
-            </Show>
-            {book && !book.demo && (
-              <button
-                type="button"
-                onClick={() => setShowHighlights((show) => !show)}
-                aria-expanded={showHighlights}
-                className="rounded border border-black/15 px-3 py-1 dark:border-white/20"
-              >
-                Highlights ({highlights.length})
-              </button>
-            )}
-            {book?.demo && (
-              <p className="opacity-70">Demo book: chats aren&apos;t saved.</p>
-            )}
-            {book && (
-              <p className="opacity-70">
-                {book.page_count} pages, {book.chunk_count} chunks
-
-              </p>
-            )}
-          </div>
-          {book && showHighlights && (
-            <HighlightList
-              highlights={highlights}
-              draft={draft}
-              saving={savingHighlight}
-              error={highlightError}
-              onSave={handleSaveHighlight}
-              onCancel={() => setDraft(null)}
-              onDelete={handleDeleteHighlight}
-              onPageClick={setPageNumber}
-            />
-          )}
+        <section aria-label="Book content" className="flex-1 overflow-y-auto">
           {book ? (
-            <PdfViewer key={book.book_id} file={book.file} pageNumber={pageNumber} onPageChange={setPageNumber} onAction={handleAction} onHighlight={isDemo ? undefined : handleHighlight} />
+            <div className="px-8 py-6">
+              <div className="mx-auto mb-5 flex max-w-[760px] flex-wrap items-center gap-2">
+                <button type="button" onClick={handleClose} className="btn-quiet">
+                  ← Library
+                </button>
+                {book.demo ? (
+                  <span className="chip pointer-events-none">Demo book · chats aren&apos;t saved</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowHighlights((show) => !show)}
+                    aria-expanded={showHighlights}
+                    className="btn"
+                  >
+                    Highlights ({highlights.length})
+                  </button>
+                )}
+                <span className="ml-auto text-xs text-muted">
+                  {book.page_count} pages · {book.chunk_count} passages indexed
+                </span>
+              </div>
+              {showHighlights && (
+                <div className="mx-auto max-w-[760px]">
+                  <HighlightList
+                    highlights={highlights}
+                    draft={draft}
+                    saving={savingHighlight}
+                    error={highlightError}
+                    onSave={handleSaveHighlight}
+                    onCancel={() => setDraft(null)}
+                    onDelete={handleDeleteHighlight}
+                    onPageClick={setPageNumber}
+                  />
+                </div>
+              )}
+              <PdfViewer key={book.book_id} file={book.file} pageNumber={pageNumber} onPageChange={setPageNumber} onAction={handleAction} onHighlight={isDemo ? undefined : handleHighlight} />
+            </div>
           ) : (
-            <>
-              <DemoCard onOpen={(demoBook, file) => handleUploaded(demoBook, file, true)} />
+            <div className="mx-auto max-w-3xl px-8 py-12">
+              <p className="eyebrow">Welcome</p>
+              <h2 className="mt-2 font-serif text-4xl font-semibold leading-tight tracking-tight">
+                Read with a companion who has read every page.
+              </h2>
+              <p className="mt-3 max-w-xl text-muted">
+                Select any passage to have it explained, or ask about the whole book.
+                Every answer tells you which pages it came from.
+              </p>
+              <div className="mt-8">
+                <DemoCard onOpen={(demoBook, file) => handleUploaded(demoBook, file, true)} />
+              </div>
               <Show when="signed-in">
-                <Library onOpen={handleUploaded} />
+                <Library onOpen={handleUploaded} action={<UploadButton onUploaded={handleUploaded} />} />
               </Show>
               <Show when="signed-out">
-                <p className="text-sm opacity-70">
+                <p className="mt-10 text-sm text-muted">
                   Sign in to upload your own books and keep your chats and highlights.
                 </p>
               </Show>
-            </>
+            </div>
           )}
         </section>
         <AiPanel status={status} request={request} answer={answer} 
           error={error} onAsk={handleAsk} hasBook={book !== null} 
           onChat={handleChat} chapterTitle={currentChapter?.title ?? null}
           sources={sources} onPageClick={setPageNumber} history={history}
+          searchPlan={request?.mode === "chat" ? searchPlan : null}
           />
       </main>
     </div>

@@ -44,9 +44,9 @@ export default function UploadButton({ onUploaded }: UploadButtonProps) {
                 type="button"
                 onClick={() => inputRef.current?.click()}
                 disabled={isUploading}
-                className="rounded border border-black/15 px-3 py-1 disabled:opacity-40 dark:border-white/20"
+                className="btn-primary"
             >
-                {isUploading ? "Processing book..." : "Upload PDF"}
+                {isUploading ? "Reading your book..." : "+ Upload PDF"}
             </button>
             {error && <p role="alert" className="text-red-600">{error}</p>}
         </div>

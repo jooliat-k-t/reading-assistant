@@ -106,34 +106,34 @@ export default function PdfViewer({ file,pageNumber,onPageChange, onAction, onHi
     };
     return (
         <div className="flex flex-col items-center gap-4">
-            <nav aria-label="Page Navigation" className="flex items-center gap-3 text-sm">
+            <nav aria-label="Page Navigation" className="flex items-center gap-3 rounded-full border border-line bg-surface p-1 text-sm shadow-soft">
                 <button
                     type="button"
                     onClick={goToPrevPage}
                     disabled={pageNumber <= 1}
-                    className="rounded border border-black/15 px-3 py-1 disabled:opacity-40 dark:border-white/20"
+                    className="btn-quiet"
                 >
-                    Previous
-                
+                    ← Previous
                 </button>
-                <span>
-                    Page {pageNumber} of {numPages ?? "..."}
+                <span className="px-1 tabular-nums text-muted">
+                    Page <span className="font-medium text-ink">{pageNumber}</span> of {numPages ?? "..."}
                 </span>
                 <button
                     type="button"
                     onClick={goToNextPage}
                     disabled={numPages === null  || pageNumber >= numPages}
-                    className="rounded border border-black/15 px-3 py-1 disabled:opacity-40 dark:border-white/20"
+                    className="btn-quiet"
                 >
-                    Next
+                    Next →
                 </button>
             </nav>
-            <div ref={wrapperRef} onPointerUp={handlePointerUp} className="relative" >
+            {/* The page sits on the "desk" like a sheet of paper. */}
+            <div ref={wrapperRef} onPointerUp={handlePointerUp} className="relative overflow-hidden rounded-sm bg-white shadow-page">
                 <Document
                 file={file}
                 onLoadSuccess={(pdf) => setNumPages(pdf.numPages)}
-                loading={<p className="text-sm opacity-70">Loading PDF...</p>}
-                error={<p className="text-sm opacity-70">Failed to load PDF.</p>}
+                loading={<p className="p-8 text-sm text-muted">Loading PDF...</p>}
+                error={<p className="p-8 text-sm text-muted">Failed to load PDF.</p>}
                 suspense={false}
             >
                 <Page pageNumber={pageNumber} width={700} />

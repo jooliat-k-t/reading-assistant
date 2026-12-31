@@ -58,6 +58,11 @@ def embed_query(text: str) -> list[float]:
     return _embed_batch([text], "RETRIEVAL_QUERY")[0]
 
 
+def embed_queries(texts: list[str]) -> list[list[float]]:
+    """Embed several search queries in ONE request (at most EMBED_BATCH_SIZE)."""
+    return _embed_batch(texts, "RETRIEVAL_QUERY")
+
+
 def cosine(a: list[float], b: list[float]) -> float:
     dot = sum(x * y for x, y in zip(a, b))
     return dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))

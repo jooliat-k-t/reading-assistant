@@ -44,16 +44,16 @@ export default function QuestionForm({ onSubmit, disabled }: QuestionFormProps) 
         rows={3}
         autoFocus
         placeholder="What do you want to know about this passage?"
-        className="w-full resize-none rounded border border-black/15 bg-transparent p-2 dark:border-white/20"
+        className="field resize-none"
       />
       <div className="flex items-center justify-between text-xs">
-        <span className="opacity-60">
+        <span className="text-muted">
           {question.length} / {MAX_QUESTION_CHARS}
         </span>
         <button
           type="submit"
           disabled={!canSubmit}
-          className="rounded border border-black/15 px-3 py-1 disabled:opacity-40 dark:border-white/20"
+          className="btn-primary"
         >
           Ask
         </button>

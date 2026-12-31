@@ -39,17 +39,30 @@ export type Chapter = PageRange & {
     level: number;
 };
 
+export type HistoryTurn = {
+    role: "user" | "assistant";
+    content: string;
+};
+
 export type ChatRequest = {
     book_id: string;
     question: string;
     page_from?: number;
     page_to?: number;
+    history?: HistoryTurn[];   // recent messages, so follow-up questions make sense
+};
+
+// What the backend actually searched for: the question rewritten + other wordings.
+export type SearchPlan = {
+    standalone: string;
+    variants: string[];
 };
 
 export type ChatMessage = {
     role: "user" | "assistant";
     content: string;
     sources: PageRange[] | null;
+    search_plan?: SearchPlan;   // only on questions asked in this session
 };
 //raw is "event: chunk\ndata: {...}"
 function parseSseEvent(raw: string): SseEvent {
@@ -79,6 +92,7 @@ async function readAnswer(
     response: Response,
     onChunk: (text: string) => void,
     onSources?: (pages: PageRange[]) => void,
+    onQueries?: (plan: SearchPlan) => void,
 ): Promise<void> {
     if (!response.ok || !response.body) {
         throw await toError(response);
@@ -100,6 +114,8 @@ async function readAnswer(
                 onChunk(JSON.parse(data).text);
             } else if (event === "sources") {
                 onSources?.(JSON.parse(data).pages);
+            } else if (event === "queries") {
+                onQueries?.(JSON.parse(data));
             } else if (event === "error") {
                 throw new Error(JSON.parse(data).message);
             } else if (event === "done") {
@@ -169,6 +185,7 @@ export async function streamChat(
     onSources: (pages: PageRange[]) => void,
     signal?: AbortSignal,
     demo = false,
+    onQueries?: (plan: SearchPlan) => void,
 ): Promise<void> {
     const response = await fetch(`${API_URL}${demo ? "/demo/chat" : "/chat"}`,{
         method: "POST",
@@ -180,7 +197,7 @@ export async function streamChat(
         signal
     });
     
-    await readAnswer(response,onChunk,onSources)
+    await readAnswer(response, onChunk, onSources, onQueries)
 
 }
 
