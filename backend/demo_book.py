@@ -11,6 +11,7 @@ pymupdf's Story (HTML -> PDF), then add bookmarks so chapters.py finds the 12 st
 import html
 import re
 import sys
+import time
 
 import httpx
 import pymupdf
@@ -27,6 +28,12 @@ STORY_HEADING = re.compile(r"^[IVX]+\. [A-Z’' -]+$")
 # A part number inside a story, e.g. "II."
 PART_HEADING = re.compile(r"^[IVX]+\.$")
 SMALL_WORDS = {"a", "an", "and", "in", "of", "the", "with"}
+
+# Gemini's free tier allows about 30,000 embedding tokens a minute. One chunk is
+# ~500 tokens, so 20 chunks every 25 seconds stays just under it (~24,000 a minute).
+# Slower than one big burst, but it never has to wait for rate-limit retries.
+EMBED_SLICE = 20
+PAUSE_SECONDS = 25
 
 CSS = """
 body { font-family: serif; font-size: 11pt; line-height: 1.45; }
@@ -111,6 +118,19 @@ def build() -> None:
     draft.unlink()
 
 
+def embed_steadily(book_id: str, chunks: list) -> list[list[float]]:
+    """Embed a few chunks at a time with a pause in between, printing progress."""
+    from vector_store import embed_chunks
+
+    vectors: list[list[float]] = []
+    for start in range(0, len(chunks), EMBED_SLICE):
+        vectors.extend(embed_chunks(book_id, chunks[start:start + EMBED_SLICE]))
+        print(f"  {len(vectors)}/{len(chunks)} chunks embedded", flush=True)
+        if len(vectors) < len(chunks):
+            time.sleep(PAUSE_SECONDS)
+    return vectors
+
+
 def load() -> None:
     # Imported here so `build` works without a database or Gemini key.
     from auth import get_user_id
@@ -119,15 +139,16 @@ def load() -> None:
     from models import Book
     from pdf_text import extract_pages
     import storage
-    from vector_store import chunk_rows, embed_chunks
+    from vector_store import chunk_rows
 
     if not PDF_PATH.is_file():
         build()
     book_id = config.DEMO_BOOK_ID
     pages = extract_pages(PDF_PATH)
     chunks = chunk_pages(book_id, pages)
-    print(f"Embedding {len(chunks)} chunks with Gemini...")
-    vectors = embed_chunks(book_id, chunks)
+    minutes = len(chunks) / EMBED_SLICE * PAUSE_SECONDS / 60
+    print(f"Embedding {len(chunks)} chunks with Gemini (about {minutes:.0f} minutes)...", flush=True)
+    vectors = embed_steadily(book_id, chunks)
 
     storage.upload_pdf(book_id, PDF_PATH)   # x-upsert: replaces an older copy
     owner_id = get_user_id(config.DEMO_OWNER_AUTH_ID)
