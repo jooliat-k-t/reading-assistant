@@ -2,7 +2,7 @@
 
 Upload:  embed_chunks() (slow, calls Gemini, no database)
          -> chunk_rows() (turns them into BookChunk rows, saved together with the Book row)
-Chat:    book_exists() -> search()
+Chat:    book_exists() -> search(), or search_by_vector() when the question is already embedded
 """
 from sqlalchemy import select
 
@@ -51,7 +51,17 @@ def search(
     k: int = 5,
 ) -> list[RetrievedChunk]:
     """Return the k chunks of `book_id` closest to `question`, limited to a page range."""
-    question_vector = embed_query(question)                    # Gemini call
+    return search_by_vector(book_id, embed_query(question), page_from, page_to, k)   # Gemini call
+
+
+def search_by_vector(
+    book_id: str,
+    question_vector: list[float],
+    page_from: int | None = None,
+    page_to: int | None = None,
+    k: int = 5,
+) -> list[RetrievedChunk]:
+    """Like search(), for a question that is already embedded. No Gemini call."""
     # pgvector's <=> operator: 0 = same direction, 1 = unrelated, 2 = opposite.
     distance = BookChunk.embedding.cosine_distance(question_vector).label("distance")
 
