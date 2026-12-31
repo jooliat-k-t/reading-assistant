@@ -11,6 +11,7 @@ from chunking import RetrievedChunk
 from db import SessionLocal
 from guest_limits import allowance
 from models import Book, BookChunk, Message
+from retrieval import QueryPlan
 
 
 @pytest.fixture(autouse=True)
@@ -52,13 +53,17 @@ def fake_gemini(monkeypatch):
 
     monkeypatch swaps a name for this one test only, and puts the real one back after.
     """
-    def fake_search(book_id, question, page_from, page_to, k):
+    def fake_plan(question, history):
+        return QueryPlan(standalone=question, variants=["another wording"])
+
+    def fake_retrieve(book_id, plan, page_from, page_to, k):
         return [RetrievedChunk(text="Holmes smiled.", page_start=2, page_end=3, distance=0.1)]
 
     async def fake_stream(*args, **kwargs):
         yield "Elementary"
 
-    monkeypatch.setattr(main, "search", fake_search)
+    monkeypatch.setattr(main, "plan_queries", fake_plan)
+    monkeypatch.setattr(main, "retrieve", fake_retrieve)
     monkeypatch.setattr(main, "stream_chat", fake_stream)
     monkeypatch.setattr(main, "stream_gemini", fake_stream)
 
@@ -90,6 +95,8 @@ def test_demo_routes_say_404_when_the_book_is_not_loaded(client, db, fake_gemini
 def test_guest_can_chat_and_nothing_is_saved(client, demo_book, fake_gemini):
     response = ask_demo(client)
     assert response.status_code == 200
+    assert "event: queries" in response.text
+    assert "another wording" in response.text
     assert "event: sources" in response.text
     assert "Elementary" in response.text
     assert "event: done" in response.text
@@ -138,3 +145,11 @@ def test_a_bad_request_does_not_use_up_a_question(client, demo_book, fake_gemini
 def test_signed_in_routes_still_need_a_login(client):
     assert client.post("/chat", json={"book_id": config.DEMO_BOOK_ID, "question": "Hi"}).status_code == 401
     assert client.post("/ask", json={"mode": "explain", "selected_text": "Hi"}).status_code == 401
+
+
+def test_chat_accepts_recent_history_but_not_too_much(client, demo_book, fake_gemini):
+    turn = {"role": "user", "content": "Who is Jabez Wilson?"}
+    ok = client.post("/demo/chat", json={"question": "What did he do next?", "history": [turn] * 4})
+    assert ok.status_code == 200
+    too_long = client.post("/demo/chat", json={"question": "Hi", "history": [turn] * 13})
+    assert too_long.status_code == 422

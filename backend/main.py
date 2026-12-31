@@ -12,12 +12,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.sse import EventSourceResponse,ServerSentEvent
 from fastapi.responses import FileResponse
 from google.genai import errors
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field,model_validator
 
 import config
 from llm import stream_gemini,stream_chat
-from prompts import Mode,build_chat_prompt
-from vector_store import search, embed_chunks, chunk_rows, book_exists
+from prompts import Mode, Turn, build_chat_prompt
+from vector_store import embed_chunks, chunk_rows, book_exists
+from retrieval import plan_queries, retrieve
 from auth import get_auth_id,get_user_id
 from chat_store import save_exchange, load_messages
 from db import SessionLocal
@@ -107,11 +109,18 @@ TOP_K = 5  # how many chunks to give Gemini
 BOOK_ID_PATTERN = r"^[a-z0-9-]{1,64}$"
 
 
+class HistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=4_000)
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     book_id: str = Field(pattern=BOOK_ID_PATTERN)
     question: str = Field(min_length=1, max_length=1_000)
+    # The last few messages, so a follow-up like "what did he do next?" can be understood.
+    history: list[HistoryTurn] = Field(default_factory=list, max_length=12)
     page_from: int | None = Field(default=None, ge=1)
     page_to: int | None = Field(default=None, ge=1)
 
@@ -215,13 +224,16 @@ async def chat(
 
 async def chat_events(request: ChatRequest, save_history: bool) -> AsyncIterator[ServerSentEvent]:
     """Search the book, then stream Gemini's answer. Shared by /chat and /demo/chat."""
-    # 1. Retrieve: find the chunks closest to the question, in this book and page range.
-    #    search() is slow, blocking work, so run it in a separate thread.
+    # 1. Plan: rewrite a follow-up into a full question, and add other wordings (one Gemini call).
+    # 2. Retrieve: search with every wording and fuse the results (see retrieval.py).
+    #    Both are slow, blocking work, so they run in a separate thread.
+    history = [Turn(role=t.role, content=t.content) for t in request.history]
     try:
+        plan = await asyncio.to_thread(plan_queries, request.question, history)
         chunks = await asyncio.to_thread(
-            search,
+            retrieve,
             request.book_id,
-            request.question,
+            plan,
             request.page_from,
             request.page_to,
             TOP_K,
@@ -242,8 +254,11 @@ async def chat_events(request: ChatRequest, save_history: bool) -> AsyncIterator
         )
         return
 
-    # 3. Tell the client which pages the answer is based on.
-    # 3. Tell the client which pages the answer is based on.
+    # 3. Tell the client what we searched for, and which pages the answer is based on.
+    yield ServerSentEvent(
+        event="queries",
+        data={"standalone": plan.standalone, "variants": plan.variants},
+    )
     pages = [{"page_start": c.page_start, "page_end": c.page_end} for c in chunks]
     yield ServerSentEvent(event="sources", data={"pages": pages})
 
@@ -251,7 +266,7 @@ async def chat_events(request: ChatRequest, save_history: bool) -> AsyncIterator
     got_text = False
     answer_parts: list[str] = []
     try:
-        async for text in stream_chat(build_chat_prompt(request.question, chunks)):
+        async for text in stream_chat(build_chat_prompt(request.question, chunks, plan.standalone)):
             got_text = True
             answer_parts.append(text)
             yield ServerSentEvent(event="chunk", data={"text": text})
