@@ -316,73 +316,70 @@ export default function Reader() {
     controllerRef.current = null;
   };
   return (
-    <div className="flex h-dvh flex-col">
-      <TopBar title={book?.filename ?? "No Book Open"} />
+    <div className="flex h-dvh flex-col bg-paper text-ink">
+      <TopBar title={book?.filename ?? null} />
       <main className="flex min-h-0 flex-1">
-        <section aria-label="Book content" className="flex-1 overflow-y-auto p-8">
-          <div className="mb-4 flex items-center gap-3 text-sm">
-            
-            
-            {book && (
-              <button
-                type="button"
-                onClick={handleClose}
-                className="rounded border border-black/15 px-3 py-1 dark:border-white/20"
-              >
-                Back to library
-              </button>
-            )}
-
-
-            <Show when="signed-in">
-              <UploadButton onUploaded={handleUploaded} />
-            </Show>
-            {book && !book.demo && (
-              <button
-                type="button"
-                onClick={() => setShowHighlights((show) => !show)}
-                aria-expanded={showHighlights}
-                className="rounded border border-black/15 px-3 py-1 dark:border-white/20"
-              >
-                Highlights ({highlights.length})
-              </button>
-            )}
-            {book?.demo && (
-              <p className="opacity-70">Demo book: chats aren&apos;t saved.</p>
-            )}
-            {book && (
-              <p className="opacity-70">
-                {book.page_count} pages, {book.chunk_count} chunks
-
-              </p>
-            )}
-          </div>
-          {book && showHighlights && (
-            <HighlightList
-              highlights={highlights}
-              draft={draft}
-              saving={savingHighlight}
-              error={highlightError}
-              onSave={handleSaveHighlight}
-              onCancel={() => setDraft(null)}
-              onDelete={handleDeleteHighlight}
-              onPageClick={setPageNumber}
-            />
-          )}
+        <section aria-label="Book content" className="flex-1 overflow-y-auto">
           {book ? (
-            <PdfViewer key={book.book_id} file={book.file} pageNumber={pageNumber} onPageChange={setPageNumber} onAction={handleAction} onHighlight={isDemo ? undefined : handleHighlight} />
+            <div className="px-8 py-6">
+              <div className="mx-auto mb-5 flex max-w-[760px] flex-wrap items-center gap-2">
+                <button type="button" onClick={handleClose} className="btn-quiet">
+                  ← Library
+                </button>
+                {book.demo ? (
+                  <span className="chip pointer-events-none">Demo book · chats aren&apos;t saved</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowHighlights((show) => !show)}
+                    aria-expanded={showHighlights}
+                    className="btn"
+                  >
+                    Highlights ({highlights.length})
+                  </button>
+                )}
+                <span className="ml-auto text-xs text-muted">
+                  {book.page_count} pages · {book.chunk_count} passages indexed
+                </span>
+              </div>
+              {showHighlights && (
+                <div className="mx-auto max-w-[760px]">
+                  <HighlightList
+                    highlights={highlights}
+                    draft={draft}
+                    saving={savingHighlight}
+                    error={highlightError}
+                    onSave={handleSaveHighlight}
+                    onCancel={() => setDraft(null)}
+                    onDelete={handleDeleteHighlight}
+                    onPageClick={setPageNumber}
+                  />
+                </div>
+              )}
+              <PdfViewer key={book.book_id} file={book.file} pageNumber={pageNumber} onPageChange={setPageNumber} onAction={handleAction} onHighlight={isDemo ? undefined : handleHighlight} />
+            </div>
           ) : (
-            <>
-              <DemoCard onOpen={(demoBook, file) => handleUploaded(demoBook, file, true)} />
+            <div className="mx-auto max-w-3xl px-8 py-12">
+              <p className="eyebrow">Welcome</p>
+              <h2 className="mt-2 font-serif text-4xl font-semibold leading-tight tracking-tight">
+                Read with a companion who has read every page.
+              </h2>
+              <p className="mt-3 max-w-xl text-muted">
+                Select any passage to have it explained, or ask about the whole book.
+                Every answer tells you which pages it came from.
+              </p>
+              <div className="mt-8">
+                <DemoCard onOpen={(demoBook, file) => handleUploaded(demoBook, file, true)} />
+              </div>
               <Show when="signed-in">
-                <Library onOpen={handleUploaded} />
+                <Library onOpen={handleUploaded} action={<UploadButton onUploaded={handleUploaded} />} />
               </Show>
               <Show when="signed-out">
-                <p className="text-sm opacity-70">
+                <p className="mt-10 text-sm text-muted">
                   Sign in to upload your own books and keep your chats and highlights.
                 </p>
               </Show>
-            </>
+            </div>
           )}
         </section>
         <AiPanel status={status} request={request} answer={answer} 

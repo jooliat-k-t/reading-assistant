@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getBooks, getBookFile, type LibraryBook } from "@/lib/api";
 
 type LibraryProps = {
     onOpen: (book: LibraryBook, file: File) => void;
+    action?: ReactNode;   // shown next to the heading, e.g. the upload button
 };
 
-export default function Library({ onOpen }: LibraryProps) {
+// "my-book.pdf" -> "my-book"
+const bookTitle = (filename: string) => filename.replace(/\.pdf$/i, "");
+
+export default function Library({ onOpen, action }: LibraryProps) {
     const [books, setBooks] = useState<LibraryBook[] | null>(null); // null = still loading
     const [openingId, setOpeningId] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -38,30 +42,45 @@ export default function Library({ onOpen }: LibraryProps) {
     };
 
     return (
-        <div className="max-w-xl text-sm">
-            <h3 className="mb-3 text-base font-semibold">Your library</h3>
-            {error && <p role="alert" className="mb-3 text-red-600">{error}</p>}
-            {books === null && !error && <p className="opacity-70">Loading your books...</p>}
-            {books?.length === 0 && <p className="opacity-70">No books yet. Upload a PDF to start.</p>}
+        <section aria-label="Your library" className="mt-12">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-serif text-2xl font-semibold tracking-tight">Your library</h3>
+                {action}
+            </div>
+            {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
+            {books === null && !error && <p className="text-sm text-muted">Loading your books...</p>}
+            {books?.length === 0 && (
+                <p className="rounded-2xl border border-dashed border-line p-6 text-center text-sm text-muted">
+                    No books yet. Upload a PDF to start your shelf.
+                </p>
+            )}
 
-            <ul className="flex flex-col gap-2">
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4">
                 {books?.map((book) => (
                     <li key={book.book_id}>
                         <button
                             type="button"
                             onClick={() => handleOpen(book)}
                             disabled={openingId !== null}
-                            className="flex w-full justify-between gap-3 rounded border border-black/15 px-3 py-2 text-left disabled:opacity-40 dark:border-white/20"
+                            className="card group flex h-full w-full flex-col p-3 text-left transition hover:-translate-y-0.5 hover:shadow-page disabled:opacity-50"
                         >
-                            <span className="min-w-0 truncate">{book.filename}</span>
-                            <span className="shrink-0 opacity-70">
-                                {openingId === book.book_id ? "Opening..." : `${book.page_count} pages`}
+                            {/* A simple "cover": the title on a warm gradient. */}
+                            <span
+                                aria-hidden
+                                className="mb-3 flex aspect-[3/4] items-end rounded-lg bg-gradient-to-br from-accent-soft to-accent/35 p-3 font-serif text-sm leading-snug text-accent-strong"
+                            >
+                                <span className="line-clamp-4">{bookTitle(book.filename)}</span>
+                            </span>
+                            <span className="line-clamp-2 text-sm font-medium">{bookTitle(book.filename)}</span>
+                            <span className="mt-1 text-xs text-muted">
+                                {openingId === book.book_id
+                                    ? "Opening..."
+                                    : `${book.page_count} pages · at p. ${book.last_page}`}
                             </span>
                         </button>
                     </li>
                 ))}
             </ul>
-        </div>
+        </section>
     );
 }
-

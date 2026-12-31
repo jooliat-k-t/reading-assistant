@@ -39,24 +39,28 @@ export default function DemoCard({ onOpen }: DemoCardProps) {
     };
 
     return (
-        <div className="mb-8 max-w-xl rounded-lg border border-black/15 p-4 text-sm dark:border-white/20">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wide opacity-60">
-                Try it free, no sign-in
-            </p>
-            <h3 className="text-base font-semibold">{book.filename}</h3>
-            <p className="mt-1 opacity-75">
-                Arthur Conan Doyle · {book.page_count} pages. Ask things like
-                &ldquo;Who is Irene Adler?&rdquo; or &ldquo;How did Holmes solve the Red-Headed League?&rdquo;
-            </p>
-            {error && <p role="alert" className="mt-2 text-red-600">{error}</p>}
-            <button
-                type="button"
-                onClick={handleOpen}
-                disabled={opening}
-                className="mt-3 rounded border border-black/15 px-3 py-1 disabled:opacity-40 dark:border-white/20"
+        <div className="card flex flex-col gap-5 p-5 sm:flex-row">
+            {/* A little leather-bound cover. */}
+            <div
+                aria-hidden
+                className="flex aspect-[3/4] w-28 shrink-0 flex-col justify-between rounded-lg border border-black/20 bg-[linear-gradient(155deg,#3d2a19,#6e4524)] p-3 text-[#f3e2bf] shadow-soft"
             >
-                {opening ? "Opening..." : "Open the demo book"}
-            </button>
+                <span className="font-serif text-sm leading-tight">The Adventures of Sherlock Holmes</span>
+                <span className="text-[9px] uppercase tracking-[0.2em] opacity-70">Conan Doyle</span>
+            </div>
+            <div className="min-w-0">
+                <p className="eyebrow">Try it free · no sign-in</p>
+                <h3 className="mt-1 font-serif text-2xl font-semibold tracking-tight">{book.filename}</h3>
+                <p className="mt-1 text-sm text-muted">Arthur Conan Doyle · {book.page_count} pages</p>
+                <p className="mt-3 text-sm">
+                    Ask things like <q className="italic">Who is Irene Adler?</q> or{" "}
+                    <q className="italic">How did Holmes solve the Red-Headed League?</q>
+                </p>
+                {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
+                <button type="button" onClick={handleOpen} disabled={opening} className="btn-primary mt-4">
+                    {opening ? "Opening..." : "Open the demo book →"}
+                </button>
+            </div>
         </div>
     );
 }
