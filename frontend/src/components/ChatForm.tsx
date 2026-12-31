@@ -27,18 +27,23 @@ export default function ChatForm({ onSubmit ,chapterTitle }: ChatFormProps) {
         onSubmit(trimmed, scope);
         setQuestion("");
       }}
-      className="mt-3 space-y-2 text-sm"
+      className="mt-4 space-y-2.5 text-sm"
     >
-      <fieldset className="flex gap-4">
+      {/* Real radio buttons (good for keyboards and screen readers), styled as pills. */}
+      <fieldset className="flex rounded-full border border-line bg-paper p-0.5">
         <legend className="sr-only">Chat with</legend>
         {SCOPES.map(({ value, label }) => (
-          <label key={value} className="flex items-center gap-1">
+          <label
+            key={value}
+            className="flex-1 cursor-pointer rounded-full px-2 py-1 text-center text-xs text-muted transition-colors has-checked:bg-accent has-checked:text-on-accent has-disabled:cursor-not-allowed has-disabled:opacity-40 has-focus-visible:outline-2 has-focus-visible:outline-accent"
+          >
             <input
               type="radio"
               name="scope"
               checked={scope === value}
               onChange={() => setScope(value)}
               disabled={value === "chapter" && !chapterTitle}
+              className="sr-only"
             />
             {label}
           </label>
@@ -46,7 +51,7 @@ export default function ChatForm({ onSubmit ,chapterTitle }: ChatFormProps) {
       </fieldset>
     
      {scope === "chapter" && (
-        <p className="text-xs opacity-70">
+        <p className="truncate font-serif text-xs italic text-muted">
           {chapterTitle ?? "This page isn't inside a chapter."}
         </p>
       )}
@@ -58,13 +63,12 @@ export default function ChatForm({ onSubmit ,chapterTitle }: ChatFormProps) {
           onChange={(e) => setQuestion(e.target.value)}
           maxLength={1_000}
           placeholder="Ask about the book..."
-          className="min-w-0 flex-1 rounded border border-black/15 bg-transparent p-2 dark:border-white/20"
-          
+          className="field min-w-0 flex-1"
         />
         <button
           type="submit"
           disabled={!canSubmit}
-          className="rounded border border-black/15 px-3 py-1 disabled:opacity-40 dark:border-white/20"
+          className="btn-primary"
         >
           Ask
         </button>
