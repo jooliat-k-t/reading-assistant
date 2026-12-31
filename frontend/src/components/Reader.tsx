@@ -15,7 +15,7 @@ import { Show } from "@clerk/nextjs";
 // this kind of import loads at runtime instead of build time, so it won't be included in the server bundle
 const PdfViewer = dynamic(() => import("@/components/PdfViewer"),{
     ssr: false,
-    loading: () => <p className="text-sm opacity-70">Loading PDF...</p>
+    loading: () => <p className="text-sm text-muted">Loading PDF...</p>
 })
 
 

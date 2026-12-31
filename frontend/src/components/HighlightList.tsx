@@ -36,10 +36,10 @@ function DraftForm({ draft, saving, onSave, onCancel }: DraftFormProps) {
         e.preventDefault();
         if (!tooLong && !saving) onSave(note);
       }}
-      className="space-y-2 rounded border border-yellow-500/40 bg-yellow-200/30 p-3 dark:bg-yellow-500/10"
+      className="card space-y-2 border-yellow-500/40 bg-yellow-100/40 p-4 dark:bg-yellow-500/10"
     >
-      <p className="text-xs opacity-60">New highlight on p. {draft.page_number}</p>
-      <blockquote className="line-clamp-4 border-l-2 border-yellow-500 pl-2 italic">{draft.text}</blockquote>
+      <p className="eyebrow">New highlight · p. {draft.page_number}</p>
+      <blockquote className="line-clamp-4 border-l-2 border-yellow-500 pl-3 font-serif italic">{draft.text}</blockquote>
       {tooLong ? (
         <p className="text-red-600">
           Too long to highlight: {draft.text.length.toLocaleString()} / {MAX_HIGHLIGHT_CHARS.toLocaleString()} characters
@@ -57,7 +57,7 @@ function DraftForm({ draft, saving, onSave, onCancel }: DraftFormProps) {
             rows={2}
             autoFocus
             placeholder="Add a note (optional)"
-            className="w-full resize-none rounded border border-black/15 bg-transparent p-2 dark:border-white/20"
+            className="field resize-none"
           />
         </>
       )}
@@ -65,11 +65,11 @@ function DraftForm({ draft, saving, onSave, onCancel }: DraftFormProps) {
         <button
           type="submit"
           disabled={tooLong || saving}
-          className="rounded border border-black/15 px-3 py-1 disabled:opacity-40 dark:border-white/20"
+          className="btn-primary"
         >
           {saving ? "Saving..." : "Save"}
         </button>
-        <button type="button" onClick={onCancel} className="px-3 py-1 opacity-70 hover:opacity-100">
+        <button type="button" onClick={onCancel} className="btn-quiet">
           Cancel
         </button>
       </div>
@@ -101,22 +101,22 @@ export default function HighlightList({
       )}
 
       {error && (
-        <p role="alert" className="rounded border border-red-500/40 bg-red-500/10 p-2 text-red-600">
+        <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-red-700 dark:text-red-300">
           {error}
         </p>
       )}
 
       {highlights.length === 0 && !draft ? (
-        <p className="opacity-70">No highlights yet. Select some text and click Highlight.</p>
+        <p className="rounded-2xl border border-dashed border-line p-4 text-muted">No highlights yet. Select some text and click Highlight.</p>
       ) : (
         <ul className="space-y-2">
           {highlights.map((h) => (
-            <li key={h.id} className="space-y-1 rounded border border-black/10 p-2 dark:border-white/15">
+            <li key={h.id} className="card space-y-2 p-3">
               <div className="flex items-center justify-between text-xs">
                 <button
                   type="button"
                   onClick={() => onPageClick(h.page_number)}
-                  className="rounded border border-black/15 px-2 py-0.5 hover:bg-black/5 dark:border-white/20 dark:hover:bg-white/10"
+                  className="chip"
                 >
                   p. {h.page_number}
                 </button>
@@ -124,12 +124,12 @@ export default function HighlightList({
                   type="button"
                   onClick={() => onDelete(h.id)}
                   aria-label={`Delete highlight on page ${h.page_number}`}
-                  className="opacity-60 hover:text-red-600 hover:opacity-100"
+                  className="text-muted hover:text-red-600"
                 >
                   Delete
                 </button>
               </div>
-              <blockquote className="border-l-2 border-yellow-500 pl-2 italic">{h.text}</blockquote>
+              <blockquote className="border-l-2 border-yellow-500 pl-3 font-serif italic">{h.text}</blockquote>
               {h.note && <p className="whitespace-pre-wrap">{h.note}</p>}
             </li>
           ))}
