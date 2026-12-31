@@ -23,6 +23,13 @@ SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY", "").strip()
 SUPABASE_BUCKET = os.getenv("SUPABASE_BUCKET", "books").strip()
 
+# The free demo book anyone can read and chat with, without signing in (see demo_book.py).
+DEMO_BOOK_ID = "demo-sherlock-holmes"
+DEMO_OWNER_AUTH_ID = "demo"   # Clerk ids start with "user_", so no real user can get this one
+# Guests share your Gemini quota, so they get a small daily allowance.
+GUEST_DAILY_QUESTIONS = int(os.getenv("GUEST_DAILY_QUESTIONS") or "15")    # per visitor
+GUEST_DAILY_TOTAL = int(os.getenv("GUEST_DAILY_TOTAL") or "200")          # all guests together
+
 ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
 CORS_ORIGINS = []
 for origin in ORIGINS:

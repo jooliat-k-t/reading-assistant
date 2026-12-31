@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 
 
-from fastapi import FastAPI , HTTPException , UploadFile , status,Depends
+from fastapi import FastAPI , HTTPException , UploadFile , status,Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.sse import EventSourceResponse,ServerSentEvent
 from fastapi.responses import FileResponse
@@ -23,6 +23,7 @@ from chat_store import save_exchange, load_messages
 from db import SessionLocal
 from models import Book, Highlight
 import storage
+from guest_limits import use_guest_question
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import select
 
@@ -135,6 +136,12 @@ async def health() -> dict[str, str]:
 
 @app.post("/ask",response_class=EventSourceResponse,dependencies=[Depends(get_auth_id)])
 async def ask(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
+    async for event in ask_events(request):
+        yield event
+
+
+async def ask_events(request: AskRequest) -> AsyncIterator[ServerSentEvent]:
+    """Stream Gemini's answer about a selected passage. Shared by /ask and /demo/ask."""
     got_text = False
     try:
         async for text in stream_gemini(request.mode, request.selected_text, request.question):
@@ -202,6 +209,12 @@ def require_indexed_book(
 @app.post("/chat", response_class=EventSourceResponse,)
 async def chat(
     request: Annotated[ChatRequest,Depends(require_indexed_book)]) -> AsyncIterator[ServerSentEvent]:
+    async for event in chat_events(request, save_history=True):
+        yield event
+
+
+async def chat_events(request: ChatRequest, save_history: bool) -> AsyncIterator[ServerSentEvent]:
+    """Search the book, then stream Gemini's answer. Shared by /chat and /demo/chat."""
     # 1. Retrieve: find the chunks closest to the question, in this book and page range.
     #    search() is slow, blocking work, so run it in a separate thread.
     try:
@@ -256,12 +269,13 @@ async def chat(
             data={"message": "AI service returned an empty answer. Please try again later."},
         )
     else:
-        try:
-            await asyncio.to_thread(
-                save_exchange, request.book_id, request.question, "".join(answer_parts), pages
-            )
-        except SQLAlchemyError:
-            logger.exception("Could not save chat for book %s", request.book_id)
+        if save_history:
+            try:
+                await asyncio.to_thread(
+                    save_exchange, request.book_id, request.question, "".join(answer_parts), pages
+                )
+            except SQLAlchemyError:
+                logger.exception("Could not save chat for book %s", request.book_id)
         yield ServerSentEvent(event="done", data={})
 
 @app.post("/books",status_code=status.HTTP_201_CREATED)
@@ -497,3 +511,75 @@ def delete_highlight(
 @app.get("/me")
 def me(auth_id: Annotated[str, Depends(get_auth_id)]) -> dict[str, str]:
     return {"auth_id": auth_id}
+
+
+# ---------- The free demo book: no sign-in needed ----------
+# These routes can only ever reach config.DEMO_BOOK_ID, so guests can never see
+# anyone's books. Guests can read and ask; nothing they do is saved.
+
+DEMO_NOT_LOADED = "The demo book isn't available right now. Please try again later."
+
+
+class DemoChatRequest(ChatRequest):
+    # The frontend may leave book_id out; any other book id is rejected (422).
+    book_id: str = Field(default=config.DEMO_BOOK_ID, pattern=f"^{config.DEMO_BOOK_ID}$")
+
+
+def require_guest_chat(request: DemoChatRequest, http_request: Request) -> DemoChatRequest:
+    """Runs only after the body is valid, so a bad request never uses up a question."""
+    if not book_exists(config.DEMO_BOOK_ID):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=DEMO_NOT_LOADED)
+    use_guest_question(http_request)
+    return request
+
+
+def require_guest_ask(request: AskRequest, http_request: Request) -> AskRequest:
+    use_guest_question(http_request)
+    return request
+
+
+@app.get("/demo")
+def get_demo_book() -> LibraryBook:
+    with SessionLocal() as session:
+        book = session.get(Book, config.DEMO_BOOK_ID)
+    if book is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=DEMO_NOT_LOADED)
+    return LibraryBook(
+        book_id=book.id,
+        filename=book.filename,
+        page_count=book.page_count,
+        chunk_count=book.chunk_count,
+        last_page=1,
+    )
+
+
+@app.get("/demo/file")
+def get_demo_file() -> FileResponse:
+    path = local_pdf(config.DEMO_BOOK_ID)
+    if path is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=DEMO_NOT_LOADED)
+    return FileResponse(path, media_type="application/pdf")
+
+
+@app.get("/demo/chapters")
+def get_demo_chapters() -> list[Chapter]:
+    path = local_pdf(config.DEMO_BOOK_ID)
+    if path is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=DEMO_NOT_LOADED)
+    return extract_chapters(path)
+
+
+@app.post("/demo/chat", response_class=EventSourceResponse)
+async def demo_chat(
+    request: Annotated[DemoChatRequest, Depends(require_guest_chat)],
+) -> AsyncIterator[ServerSentEvent]:
+    async for event in chat_events(request, save_history=False):
+        yield event
+
+
+@app.post("/demo/ask", response_class=EventSourceResponse)
+async def demo_ask(
+    request: Annotated[AskRequest, Depends(require_guest_ask)],
+) -> AsyncIterator[ServerSentEvent]:
+    async for event in ask_events(request):
+        yield event

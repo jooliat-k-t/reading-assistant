@@ -112,17 +112,19 @@ async function readAnswer(
     throw new Error("Unexpected end of stream");
 }
 
+// demo = true: the free demo book. Those routes need no sign-in, so no token is sent.
 export async function streamAsk(
     request : AskRequest,
     onChunk : (text:string) => void,
     signal?: AbortSignal,
+    demo = false,
 ): Promise<void> {
 
-    const response = await fetch(`${API_URL}/ask`, {
+    const response = await fetch(`${API_URL}${demo ? "/demo/ask" : "/ask"}`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
-            ...(await authHeader()),
+            ...(demo ? {} : await authHeader()),
         },
         body: JSON.stringify(request),
         signal
@@ -166,13 +168,13 @@ export async function streamChat(
     onChunk: (text: string) => void,
     onSources: (pages: PageRange[]) => void,
     signal?: AbortSignal,
+    demo = false,
 ): Promise<void> {
-    const response = await fetch(`${API_URL}/chat`,{
+    const response = await fetch(`${API_URL}${demo ? "/demo/chat" : "/chat"}`,{
         method: "POST",
         headers: {
             "Content-Type": "application/json",
-            ...(await authHeader()),
-
+            ...(demo ? {} : await authHeader()),
         },
         body: JSON.stringify(request),
         signal
@@ -182,10 +184,10 @@ export async function streamChat(
 
 }
 
-export async function getChapters(bookId: string): Promise<Chapter[]> {
-    const response = await fetch(`${API_URL}/books/${bookId}/chapters`,{
-        headers : await authHeader()
-    });
+export async function getChapters(bookId: string, demo = false): Promise<Chapter[]> {
+    const response = demo
+        ? await fetch(`${API_URL}/demo/chapters`)
+        : await fetch(`${API_URL}/books/${bookId}/chapters`, { headers: await authHeader() });
     if (!response.ok) {
         throw await toError(response);
     }
@@ -208,6 +210,23 @@ export async function getBookFile(book: LibraryBook): Promise<File> {
     const response = await fetch(`${API_URL}/books/${book.book_id}/file`, {
         headers: await authHeader(),
     });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return new File([await response.blob()], book.filename, { type: "application/pdf" });
+}
+
+// The free demo book: anyone can open it, signed in or not.
+export async function getDemoBook(): Promise<LibraryBook> {
+    const response = await fetch(`${API_URL}/demo`);
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    return response.json();
+}
+
+export async function getDemoFile(book: LibraryBook): Promise<File> {
+    const response = await fetch(`${API_URL}/demo/file`);
     if (!response.ok) {
         throw await toError(response);
     }
